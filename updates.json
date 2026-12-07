@@ -1,7 +1,13 @@
 {
   "addons": {
     "steel-ball@bensyfancy": {
-      "updates": []
+      "updates": [
+        {
+          "version": "1.5.1",
+          "update_link": "https://github.com/BensyFancy/steel-ball-pet/releases/download/v1.5.1/steel-ball-pet-1.5.1.xpi",
+          "update_hash": "sha256:6a9b938cdf3a1508890167819c8029022e587ac923e17f341455b3962a91f598"
+        }
+      ]
     }
   }
 }
