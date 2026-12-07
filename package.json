@@ -4,7 +4,7 @@
   "description": "Firefox extension: a spinning steel ball pet that lives on your pages.",
   "scripts": {
     "start": "web-ext run",
-    "lint": "web-ext lint",
+    "lint": "web-ext lint --self-hosted",
     "build": "web-ext build --overwrite-dest",
     "release": "sh scripts/release.sh"
   },

@@ -37,7 +37,7 @@ be installed globally.
 
 ```bash
 npx web-ext run       # start Firefox with the extension loaded and auto-reloading
-npx web-ext lint      # check the manifest and code
+npx web-ext lint --self-hosted   # check the manifest and code
 npx web-ext build     # build the .zip into web-ext-artifacts/
 ```
 

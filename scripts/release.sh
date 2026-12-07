@@ -21,7 +21,7 @@ git rev-parse -q --verify "refs/tags/$TAG" >/dev/null \
   && { echo "$TAG already exists: raise \"version\" in manifest.json." >&2; exit 1; }
 
 echo "Linting..."
-npx --yes web-ext lint
+npx --yes web-ext lint --self-hosted
 
 echo "Signing $VERSION on AMO (unlisted)..."
 rm -rf web-ext-artifacts
