@@ -10,7 +10,7 @@ The old AMO listing was deleted, so 1.5.1 is uploaded as a new unlisted add-on.
    is set under `browser_specific_settings.gecko`.
 2. ~~**Source file is packaged**~~ (done) – `source/` is excluded via `webExt.ignoreFiles`
    in `package.json`.
-3. ~~**Unique add-on ID**~~ (done) – `steel-ball-pet@bensyfancy` is kept.
+3. ~~**Unique add-on ID**~~ (done) – `steel-ball@bensyfancy` (`steel-ball-pet@bensyfancy` belonged to a deleted AMO add-on and can't be reused).
 4. ~~**Bump `version`**~~ (done: 1.5.1) – raise it before every signing; a version can't be
    signed twice.
 5. ~~**API secret exposed**~~ (done) – the key and secret were regenerated. Next time, use

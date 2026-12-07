@@ -9,7 +9,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 REPO="BensyFancy/steel-ball-pet"
-ID="steel-ball-pet@bensyfancy"
+ID="steel-ball@bensyfancy"
 VERSION=$(node -p 'require("./manifest.json").version')
 TAG="v$VERSION"
 

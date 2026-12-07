@@ -34,7 +34,7 @@
   ],
   "browser_specific_settings": {
     "gecko": {
-      "id": "steel-ball-pet@bensyfancy",
+      "id": "steel-ball@bensyfancy",
       "strict_min_version": "109.0",
       "update_url": "https://raw.githubusercontent.com/BensyFancy/steel-ball-pet/main/updates.json",
       "data_collection_permissions": {
