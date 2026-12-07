@@ -81,6 +81,12 @@ account can sign it.
 `.xpi` as a GitHub release, and adds it to `updates.json`. Installed copies then update
 themselves.
 
+Signing usually takes a few minutes. If AMO takes longer than `web-ext` waits, the script
+stops without publishing anything and the upload stays queued on AMO. You can close the
+terminal. Once the version is signed, download the `.xpi` from the
+[Developer Hub](https://addons.mozilla.org/developers/addons) and publish it with
+`npm run release -- path/to/downloaded.xpi` (no AMO credentials needed).
+
 ## Sounds
 
 Every sound must be loudness-normalised before it is added. See `CLAUDE.md` for the
