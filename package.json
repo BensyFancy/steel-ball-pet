@@ -1,6 +1,7 @@
 {
   "name": "steel-ball-pet",
   "private": true,
+  "license": "MIT",
   "description": "Firefox extension: a spinning steel ball pet that lives on your pages.",
   "scripts": {
     "start": "web-ext run",

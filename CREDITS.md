@@ -44,6 +44,15 @@ ball sets an element spinning; `element-hit-spin-2` also plays when the ball is 
   to one mirrored octant (`assets/models/model.json`); the extension renders it with its
   own materials. The extension is free and non-commercial, as the license requires.
 
+## REAL rating
+
+- `assets/images/real5-stamp.png` (and the image at the top of `README.md`): the REAL 5
+  rating ("2026, Full AI") by **Real Good AI**: https://realgoodai.org/
+- License: Creative Commons Attribution-NoDerivatives 4.0 (CC BY-ND 4.0),
+  https://creativecommons.org/licenses/by-nd/4.0/
+- Changes: none. The extension uses the official image scaled down to 168 × 182 px; it must
+  not be edited, cropped or recoloured.
+
 ## Libraries
 
 - three.js r160 (`vendor/three.module.js`), MIT License (`vendor/three.LICENSE`): https://github.com/mrdoob/three.js.

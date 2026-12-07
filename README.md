@@ -1,5 +1,15 @@
 # Steel Ball Pet
 
+<a href="https://realgoodai.org/"><img src="https://images.squarespace-cdn.com/content/v1/677c1269fe60517a0976d6fc/fbf2122d-5b3f-474d-8466-bc18298c15e2/5+REAL+rating%404x.png" width="110" align="right" alt="REAL 5 rating, 2026: Full AI"></a>
+
+> [!WARNING]
+> Steel Ball Pet was made with the help of **Claude Opus 5.5** from Anthropic. Every change
+> is reviewed by a human, and no code is generated in autonomous workflows, to protect your
+> security. Using this code for research is not advised.
+
+<sub>REAL rating by [Real Good AI](https://realgoodai.org/), licensed under
+[CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/).</sub>
+
 A Firefox extension that puts a spinning green steel ball in a leather pocket on the
 edge of your pages. Release it to roll around, hop onto page elements, spin images,
 charge up power shots, and be held, spun and thrown.
@@ -75,6 +85,12 @@ themselves.
 
 Every sound must be loudness-normalised before it is added. See `CLAUDE.md` for the
 steps and `CREDITS.md` for the source and license of each file.
+
+## License
+
+The code is released under the [MIT License](LICENSE). The sounds, the 3D model and the
+REAL rating image are third-party works under their own licenses; see
+[CREDITS.md](CREDITS.md).
 
 ## Credits
 
