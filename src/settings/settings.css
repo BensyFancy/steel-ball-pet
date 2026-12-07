@@ -189,9 +189,10 @@ footer { display: flex; justify-content: space-between; align-items: center; pad
   margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);
 }
 .credits .ai-note img { flex: none; width: 56px; height: auto; }
-.credits .ai-note .real-credit { display: inline-block; margin-top: 4px; font-size: 10.5px; }
 .credits .ai-note p { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .credits .ai-note strong { color: var(--text); font-weight: 600; }
+.credits .real-credit { margin: 10px 0 0; font-size: 10.5px; color: var(--muted); text-align: center; }
+.credits .real-credit a { white-space: nowrap; }
 @media (prefers-color-scheme: dark) {
   .credits .ai-note img { filter: drop-shadow(0 0 0.5px rgba(255, 255, 255, 0.6)); }
 }
