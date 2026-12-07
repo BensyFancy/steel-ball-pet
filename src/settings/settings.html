@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Steel Ball Pet settings</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <p class="copyright">© 2026 BensyFancy</p>
+  <header class="hero">
+    <img src="../../assets/icons/icon.svg" alt="" width="40" height="40" class="logo">
+    <div class="title">
+      <h1>Steel Ball Pet</h1>
+      <p id="status" class="status">Loading…</p>
+    </div>
+    <label class="switch big" title="Turn the pet on or off">
+      <input type="checkbox" id="enabled" aria-label="Pet on">
+      <span></span>
+    </label>
+  </header>
+
+  <div class="site-bar" id="site-bar">
+    <span class="site-name" id="site-name"></span>
+    <button id="site" type="button" class="pill">Hide here</button>
+  </div>
+
+  <main id="panels">
+    <!-- Ball -->
+    <details data-panel="ball" open>
+      <summary><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path class="f" d="M12 7.6l3.8 2.2v4.4L12 16.4l-3.8-2.2V9.8z"/></svg></span><span class="sum-title">Ball</span><span class="sum-desc">Size, energy, bounce</span></summary>
+      <div class="body">
+        <div class="field">
+          <div class="row"><label for="size">Size</label><output id="size-out"></output></div>
+          <input type="range" id="size" min="12" max="120" step="1">
+        </div>
+        <div class="field">
+          <span class="label">Energy</span>
+          <div class="seg" data-key="energy" role="radiogroup" aria-label="Energy">
+            <button type="button" data-v="0.5">Calm</button>
+            <button type="button" data-v="1">Normal</button>
+            <button type="button" data-v="1.6">Lively</button>
+            <button type="button" data-v="2.5">Hyper</button>
+          </div>
+          <p class="hint">How often it moves on its own and how fast it rolls.</p>
+        </div>
+        <div class="field">
+          <span class="label">Bounce</span>
+          <div class="seg" data-key="bounce" role="radiogroup" aria-label="Bounce">
+            <button type="button" data-v="0.3">Soft</button>
+            <button type="button" data-v="0.75">Normal</button>
+            <button type="button" data-v="0.92">Super</button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Tricks -->
+    <details data-panel="tricks">
+      <summary><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M10 3c.6 3.4 2.6 5.4 6 6-3.4.6-5.4 2.6-6 6-.6-3.4-2.6-5.4-6-6 3.4-.6 5.4-2.6 6-6z"/><path class="f" d="M18 13.5c.3 1.6 1 2.3 2.5 2.5-1.5.3-2.2 1-2.5 2.5-.3-1.5-1-2.2-2.5-2.5 1.5-.2 2.2-.9 2.5-2.5z"/><circle class="f" cx="18.5" cy="5" r="1.2"/></svg></span><span class="sum-title">Tricks &amp; effects</span><span class="sum-desc">Power shots, golden spin</span></summary>
+      <div class="body">
+        <div class="field">
+          <span class="label">Power shots</span>
+          <div class="seg" data-key="shotFreq" role="radiogroup" aria-label="Power shots">
+            <button type="button" data-v="0">Never</button>
+            <button type="button" data-v="0.5">Rare</button>
+            <button type="button" data-v="1">Normal</button>
+            <button type="button" data-v="2.5">Often</button>
+          </div>
+          <p class="hint">It charges up, rises and shoots off in a random direction.</p>
+        </div>
+        <div class="field">
+          <span class="label">Golden spin</span>
+          <div class="seg" data-key="goldenFreq" role="radiogroup" aria-label="Golden spin">
+            <button type="button" data-v="0">Never</button>
+            <button type="button" data-v="0.5">Rare</button>
+            <button type="button" data-v="1">Normal</button>
+            <button type="button" data-v="3">Often</button>
+          </div>
+          <p class="hint">A rare show: a huge golden spiral across the screen. Anything it hits spins until you reload.</p>
+        </div>
+        <label class="toggle-row">
+          <span><strong>Spin rings</strong><small>Glowing rings while the ball spins fast</small></span>
+          <span class="switch"><input type="checkbox" id="effect"><span></span></span>
+        </label>
+      </div>
+    </details>
+
+    <!-- Page -->
+    <details data-panel="page">
+      <summary><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8.5h18M7.5 17h9"/><circle class="f" cx="5.9" cy="6.25" r=".8"/><circle class="f" cx="8.4" cy="6.25" r=".8"/><circle class="f" cx="12" cy="13.6" r="2.2"/></svg></span><span class="sum-title">Page interaction</span><span class="sum-desc">Elements, images</span></summary>
+      <div class="body">
+        <label class="toggle-row">
+          <span><strong>Play with page elements</strong><small>Land on, ride and jump between things on the page</small></span>
+          <span class="switch"><input type="checkbox" id="interact"><span></span></span>
+        </label>
+        <div class="field">
+          <span class="label">Spin images it hits</span>
+          <div class="seg" data-key="spinPreset" role="radiogroup" aria-label="Spin images">
+            <button type="button" data-v="0">Off</button>
+            <button type="button" data-v="2">Short</button>
+            <button type="button" data-v="4">Normal</button>
+            <button type="button" data-v="10">Long</button>
+          </div>
+        </div>
+        <label class="toggle-row">
+          <span><strong>Hide in fullscreen</strong><small>Stay out of the way of videos and games</small></span>
+          <span class="switch"><input type="checkbox" id="hideFullscreen"><span></span></span>
+        </label>
+      </div>
+    </details>
+
+    <!-- Pocket -->
+    <details data-panel="pocket">
+      <summary><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 9a3.5 3.5 0 0 1 7 0"/><path d="M5 9h14v6l-7 5.5-7-5.5z"/><path d="M8 12.2h8" stroke-dasharray="1.2 2.2"/></svg></span><span class="sum-title">Pocket</span><span class="sum-desc">Where the ball waits</span></summary>
+      <div class="body">
+        <div class="field">
+          <span class="label">Pocket side</span>
+          <div class="seg" data-key="pocketSide" role="radiogroup" aria-label="Pocket side">
+            <button type="button" data-v="left">Left</button>
+            <button type="button" data-v="right">Right</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">When a page opens</span>
+          <div class="seg" data-key="startMode" role="radiogroup" aria-label="When a page opens">
+            <button type="button" data-v="pocket">Wait in pocket</button>
+            <button type="button" data-v="launch">Launch</button>
+            <button type="button" data-v="out">On the page</button>
+          </div>
+          <p class="hint">Click the pocket to release the ball and again to call it back, or drop the ball onto it.</p>
+        </div>
+      </div>
+    </details>
+
+    <!-- Sound -->
+    <details data-panel="sound">
+      <summary><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3l4.5-4v13L7 14.5H4z"/><path d="M15 9a4.2 4.2 0 0 1 0 6M17.6 6.4a8 8 0 0 1 0 11.2"/></svg></span><span class="sum-title">Sound</span><span class="sum-desc" id="sound-desc"></span></summary>
+      <div class="body">
+        <div class="field">
+          <div class="row"><label for="soundVolume">Volume</label><output id="soundVolume-out"></output></div>
+          <div class="with-btn">
+            <input type="range" id="soundVolume" min="0" max="1" step="0.05">
+            <button type="button" id="test-sound" class="pill" title="Play a test sound">▶ Test</button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Sites -->
+    <details data-panel="sites">
+      <summary><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.4 5.4 3.4 8.5s-1 6.1-3.4 8.5c-2.4-2.4-3.4-5.4-3.4-8.5s1-6.1 3.4-8.5z"/></svg></span><span class="sum-title">Sites</span><span class="sum-desc" id="sites-desc"></span></summary>
+      <div class="body">
+        <div class="field">
+          <span class="label">Show the pet</span>
+          <div class="seg" data-key="siteMode" role="radiogroup" aria-label="Show the pet">
+            <button type="button" data-v="block">Everywhere except…</button>
+            <button type="button" data-v="allow">Only on…</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="disabledSites" id="sites-label">Hidden on these sites</label>
+          <textarea id="disabledSites" rows="4" spellcheck="false" placeholder="example.com&#10;news.example.org"></textarea>
+          <p class="hint">One site per line. Subdomains are included.</p>
+        </div>
+      </div>
+    </details>
+  </main>
+
+  <footer>
+    <span><span class="version" id="version"></span> · <button id="credits-open" type="button" class="link">Credits</button></span>
+    <button id="reset" type="button" class="link">Reset to defaults</button>
+  </footer>
+
+  <dialog id="credits" class="credits">
+    <h2>Credits</h2>
+    <p class="thanks">❤️ A big thank you to everyone whose work made Steel Ball Pet possible!</p>
+    <h3>Sounds</h3>
+    <p>From <a href="https://pixabay.com/" target="_blank" rel="noopener">Pixabay</a>, used under the Pixabay Content License:</p>
+    <ul>
+      <li><a href="https://pixabay.com/users/floraphonic/" target="_blank" rel="noopener">floraphonic</a>: wall, side, top and spin hits, throw, power-shot spin</li>
+      <li><a href="https://pixabay.com/users/dheerajakam4jor/" target="_blank" rel="noopener">dheerajakam4jor</a>: fling</li>
+      <li><a href="https://pixabay.com/users/soundreality/" target="_blank" rel="noopener">soundreality</a>: golden-spin start, power-shot start</li>
+      <li><a href="https://pixabay.com/users/fronbondi_skegs/" target="_blank" rel="noopener">fronbondi_skegs</a>: golden-spin charge-up and fling</li>
+      <li><a href="https://pixabay.com/users/freesound_community/" target="_blank" rel="noopener">freesound_community</a>: rolling sounds</li>
+    </ul>
+    <h3>3D model</h3>
+    <ul><li>Steel ball model by <a href="https://sketchfab.com/nekubaba213" target="_blank" rel="noopener">nekubaba213</a> on Sketchfab, licensed under <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a> (converted for the extension)</li></ul>
+    <h3>Libraries</h3>
+    <ul><li><a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> r160, MIT License</li></ul>
+    <div class="ai-note">
+      <img src="../../assets/images/real5-stamp.png" width="56" height="61" alt="REAL 5 stamp, 2026: Full AI">
+      <p>Steel Ball Pet was made with the help of <strong>Claude Opus 5.5</strong> from Anthropic. Every change is reviewed by a human, and no code is generated in autonomous workflows, to protect your security. Using this code for research is not advised.</p>
+    </div>
+    <form method="dialog"><button type="submit" class="pill">Close</button></form>
+  </dialog>
+
+  <script src="../shared/config.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>
