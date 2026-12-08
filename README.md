@@ -17,7 +17,7 @@ charge up power shots, and be held, spun and thrown.
 ## Features
 
 - 3D ball (three.js) with a 2D fallback when WebGL isn't available
-- Lands on and bumps into page elements; images it hits spin around
+- Lands on and bumps into page elements; things it hits spin around
 - Power shots and a rare golden spin
 - Sound effects with one volume setting
 - Settings in the toolbar popup: size, energy, bounciness, effects, pocket side,

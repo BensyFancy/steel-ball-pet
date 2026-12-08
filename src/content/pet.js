@@ -215,6 +215,7 @@
   let onEl = null;          // page element the ball is resting on (null = window floor)
   let quat = [0, 0, 0, 1];
   let spinY = 0;            // extra spin around the vertical axis (rad/s)
+  let groundTime = 0;       // how long it has been resting/rolling on a surface (s)
   let mouseX = null;
 
   let now = performance.now() / 1000;
@@ -868,13 +869,13 @@
     } catch (_) { /* element can't be animated */ }
   }
 
-  // ball hit an element from below: images spin (if enabled; during a golden spin
-  // anything spins forever), everything else wobbles. Hits from the top or the
-  // sides never spin anything, they only knock it about.
+  // ball hit an element from below: it spins (if enabled; during a golden spin it
+  // spins forever). Hits from the top or the sides never spin anything, they only
+  // knock it about.
   function hitFromBelow(el, power, dir) {
     if (ghosting() || (golden.active && golden.flung)) spinImage(el, Math.max(power, 2600), dir);   // after the golden fling: a big spin, but it stops
     else if (golden.active) spinForever(el, dir);
-    else if (S.spinImages && isImage(el)) spinImage(el, power, dir);
+    else if (S.spinImages) spinImage(el, power, dir);
     else bump(el, power, 0, -1, "side");
   }
   let scrollTimer = 0;
@@ -1611,13 +1612,21 @@
     const mvx = dt > 0 ? (x - px) / dt : 0;
     const mvy = dt > 0 ? (y - py) / dt : 0;
     const windUp = behavior.name === "charge" || behavior.name === "golden" || behavior.name === "goldenSpiral";
-    if (!drag && behavior.name !== "spin" && !windUp) {
-      spinY *= Math.exp(-dt * (behavior.name === "shoot" ? 0.5 : 1.2));
-    }
     // Gyroscope rule: the ball only ever spins on its Y axis. The one exception is
     // actually rolling along a surface, which turns it the way it travels. Bouncing,
-    // flying, being held and wind-ups never tip it.
-    const rollX = grounded && !drag && !windUp ? mvx : 0, rollY = 0;
+    // flying, being held and wind-ups never tip it. Only real contact counts: a bounce
+    // never sets `grounded`, and rolling fades in over the first moment on the ground
+    // so a touch-and-go (landing, then straight off an edge) doesn't tip it either.
+    const onGround = grounded && !drag && !windUp && pocketState === "out";
+    groundTime = onGround ? groundTime + dt : 0;
+    const contact = clamp(groundTime / 0.12, 0, 1);
+    const rollX = mvx * contact, rollY = 0;
+    const rolling = Math.abs(rollX) > 20;
+    if (!drag && behavior.name !== "spin" && !windUp) {
+      // rolling on the ground rubs off leftover Y spin quickly, so the roll shows
+      // instead of the bounce spin drowning it out
+      spinY *= Math.exp(-dt * (rolling ? 4 : behavior.name === "shoot" ? 0.5 : 1.2));
+    }
     const wx = rollY / R + extraW[0], wy = spinY + extraW[1], wz = -rollX / R + extraW[2];
     // Cap the *drawn* rotation per frame: past ~0.5 rad/frame the grooves alias
     // (strobe) and a very fast spin looks frozen or backwards. Rings use the real speed.
@@ -1627,8 +1636,9 @@
     // Gyroscope: when it isn't travelling, the ball rights itself so its own Y axis
     // points straight up and any spin is purely around that axis. Only real movement
     // (rolling / flying) can tip it over onto other axes.
+    // (it only rights itself once it has nearly stopped, so it never fights a slow roll)
     const travel = Math.hypot(rollX, rollY);
-    const upRate = 6 * clamp(1 - travel / 150, 0, 1);
+    const upRate = 6 * clamp(1 - travel / 20, 0, 1);
     if (upRate > 0) {
       // the ball's local Y axis in world space: q * (0,1,0)
       const [qx, qy, qz, qw] = quat;
