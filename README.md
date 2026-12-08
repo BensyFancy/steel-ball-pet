@@ -36,6 +36,7 @@ assets/
   icons/  images/  models/  sounds/
 vendor/                  third-party code (three.js r160, unmodified)
 source/                  Blender source of the model (not packaged)
+playground/              local test page that drives the pet (not packaged)
 scripts/release.sh       signs and publishes a release
 updates.json             update manifest Firefox reads (see Releasing)
 ```
@@ -57,6 +58,22 @@ left out of the package.
 
 To try it without web-ext, open `about:debugging#/runtime/this-firefox`, click
 **Load Temporary Add-on…** and choose `manifest.json`.
+
+### Playground
+
+`npm run playground` starts Firefox with the extension and opens `playground/index.html`.
+It is a test page with stairs, images, text, moving and vanishing blocks. Its side panel
+shows the pet's live state and can:
+
+- force any behaviour (power shot, golden spin and so on)
+- throw, drop or poke the ball (or drag on the page to throw it)
+- fire impacts and play each sound
+- slow time down, pause, and step single frames
+- change settings for that tab only
+
+Keyboard shortcuts are listed at the bottom of the panel. The page talks to the pet
+through `window.postMessage`. That link (see "playground bridge" in `src/content/pet.js`)
+only works on pages served from `localhost` that contain `<meta name="steel-ball-playground">`, and it never exposes the site lists.
 
 ## Installing
 

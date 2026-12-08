@@ -11,7 +11,7 @@
   let S = { ...DEFAULTS };
 
   const GRAVITY = 2600;       // px/s^2
-  const MAX_THROW = 3200;     // px/s
+  const MAX_THROW = 9000;     // px/s (overall speed, not per axis)
 
   let R = DEFAULTS.size, SIZE = R * 2, RS = R / 1.04, RC = Math.round(SIZE * 2.4);
   // how far past an element's edge the ball's centre may be and still rest on it (part of
@@ -52,9 +52,15 @@
         pointer-events: none;
         will-change: transform;
       }
-      .vfx {
+      .vfx, .trail, .decal {
         position: fixed; left: 0; top: 0;
         pointer-events: none;
+      }
+      .impact {
+        position: fixed; left: 0; top: 0;
+        width: 100vw; height: 100vh;
+        pointer-events: none;
+        visibility: hidden;
       }
       .golden {
         position: fixed; left: 0; top: 0;
@@ -78,6 +84,7 @@
       .pocket.open .flap { transform: rotate(-75deg); }
     </style>
     <div class="wrap">
+      <canvas class="decal"></canvas>
       <div class="shadow"></div>
       <svg class="pocket back" viewBox="0 0 100 200" aria-hidden="true">
         <defs>
@@ -94,6 +101,7 @@
         </g>
       </svg>
       <canvas class="golden"></canvas>
+      <canvas class="trail"></canvas>
       <canvas class="rings back"></canvas>
       <div class="ball" title="Steel Ball"><canvas></canvas></div>
       <canvas class="rings front"></canvas>
@@ -120,6 +128,7 @@
           </g>
         </g>
       </svg>
+      <div class="impact"></div>
     </div>
   `;
   const wrapEl = root.querySelector(".wrap");
@@ -130,12 +139,27 @@
   const ringsFront = root.querySelector(".rings.front");
   const goldenEl = root.querySelector(".golden");
   const vfxEl = root.querySelector(".vfx");
+  // cracks are drawn behind everything else and are not shaken, so they stay on the page
+  const decalEl = root.querySelector(".decal");
+  // full-screen overlay whose backdrop filter turns the whole screen into an impact frame
+  const impactEl = root.querySelector(".impact");
+  const trailEl = root.querySelector(".trail");
   const pocketEls = [root.querySelector(".pocket.back"), root.querySelector(".pocket.front")];
 
   // ---------- helpers ----------
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rand = (a, b) => a + Math.random() * (b - a);
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const mixRgb = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${clamp(a, 0, 1).toFixed(3)})`;
+  // hue (0..1, wraps), saturation and lightness (0..1) -> [r, g, b] in 0..255
+  function hsl(h, s, l) {
+    h = ((h % 1) + 1) % 1;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n) => { const k = (n + h * 12) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); };
+    return [f(0), f(8), f(4)];
+  }
   const norm3 = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
   // quaternions ([x, y, z, w])
@@ -221,6 +245,9 @@
   let now = performance.now() / 1000;
   let behavior = { name: "idle", until: now + rand(2.5, 4.5), tvx: 0 };
   let extraW = [0, 0, 0];   // extra angular velocity (rad/s) used by the golden spin
+
+  // playground bridge (see "playground bridge" near the end): off on every normal page
+  const dbg = { on: false, paused: false, timeScale: 1, steps: 0, ignore: null, tick() {} };
 
   // ---------- golden spin (rare event) ----------
   // The ball floats to the centre of the screen and winds up spinning like a
@@ -398,19 +425,40 @@
       if (golden.reveal < 1) { const t = figPointAt(rev); glowDot(g, t.x, t.y, lw * 7, A); }
     }
 
-    // where the ball has flown burns white-gold, with a comet tail right behind it
+    // where the ball has flown burns in, in the colour it had right there (a rainbow
+    // trail that bunches up where the colours raced), with a comet tail right behind it
     if (golden.travel > 0) {
-      const d = golden.travel;
-      g.beginPath(); figTrace(g, 0, d);
-      g.strokeStyle = `rgba(255,236,170,${(0.5 * A).toFixed(3)})`;
-      g.lineWidth = lw * 1.7;
-      g.stroke();
+      const d = golden.travel, hs = golden.hues;
+      if (hs && hs.length > 1) {
+        g.lineCap = "butt";
+        let c0 = 0;
+        for (let i = 1; i <= hs.length; i++) {
+          const end = i === hs.length ? d : hs[i].d;
+          if (i < hs.length && Math.abs(hs[i].hue - hs[c0].hue) < 0.025) continue;
+          const col = hsl(hs[c0].hue, 1, 0.74);
+          g.beginPath(); figTrace(g, hs[c0].d, Math.min(end + 0.5, d));
+          g.strokeStyle = rgba(col, 0.16 * A);
+          g.lineWidth = lw * 4.5;
+          g.stroke();
+          g.strokeStyle = rgba(mixRgb(col, [255, 255, 255], 0.35), 0.62 * A);
+          g.lineWidth = lw * 1.7;
+          g.stroke();
+          c0 = Math.min(i, hs.length - 1);
+        }
+        g.lineCap = "round";
+      } else {
+        g.beginPath(); figTrace(g, 0, d);
+        g.strokeStyle = `rgba(255,236,170,${(0.5 * A).toFixed(3)})`;
+        g.lineWidth = lw * 1.7;
+        g.stroke();
+      }
+      const hue = chromaHue(), tc = hue !== null ? hsl(hue, 1, 0.6) : [255, 200, 60];
       const tail = Math.min(d, f.total * 0.1 + R * 6), SEG = 14;
       g.lineCap = "butt";                          // round caps would bead where segments meet
       for (let s = 0; s < SEG; s++) {
         const k = (s + 1) / SEG;
         g.beginPath(); figTrace(g, d - tail * (1 - s / SEG), d - tail * (1 - k));
-        g.strokeStyle = `rgba(255,200,60,${(0.22 * k * A).toFixed(3)})`;
+        g.strokeStyle = rgba(tc, 0.22 * k * A);
         g.lineWidth = lw * (3 + 7 * k);
         g.stroke();
         g.strokeStyle = `rgba(255,255,235,${(0.9 * k * A).toFixed(3)})`;
@@ -437,6 +485,77 @@
     fadeGolden(0);
   }
 
+  // ---------- golden colour cycle ----------
+  // While the ball rides the golden spiral (the stretch where everything it touches
+  // spins forever) it cycles smoothly through the rainbow, and so does everything it
+  // throws off: sparks, bursts, spin rings, its trail and the path it burns into the
+  // spiral. The cycle keeps pace with the charge-up sound. That sound is a run of
+  // whooshes that speed up from about 2.5 to 14 a second: slowly for the first five
+  // seconds, then sharply (measured from golden-ratio-charge-up.mp3). One full
+  // rainbow takes HUE_PULSES whooshes, so the colours start out slow and gentle and
+  // end up racing. After the fling (hits no longer spin forever) the ball keeps that
+  // top speed while its colour fades back to green chrome.
+  const CHARGE_PULSE = [2.5, 2.6, 2.7, 2.8, 2.9, 3.0, 3.3, 3.5, 3.6, 3.8, 4.1, 5.0, 5.6, 6.3, 8.0, 11, 14];   // whooshes/s, every 0.5 s
+  const HUE_PULSES = 7;
+  function chargePulse(t) {
+    const i = clamp(t * 2, 0, CHARGE_PULSE.length - 1), i0 = Math.floor(i), i1 = Math.min(i0 + 1, CHARGE_PULSE.length - 1);
+    return lerp(CHARGE_PULSE[i0], CHARGE_PULSE[i1], i - i0);
+  }
+  const GOLD_HUE = 0.12;
+  const chroma = {
+    mix: 0,          // 0..1 how far the ball has turned from green chrome to the cycling colour
+    hue: GOLD_HUE,   // current hue (0..1, keeps counting up)
+    rate: 0,         // hue turns per second
+    beat: 0,         // whoosh phase (turns) for a soft brightness throb
+    t0: -1,          // when the ride along the spiral started
+  };
+  let tintSet = false;
+  // the cycling colour shifted by off (hue turns), or null when the cycle is off
+  function chromaHue() { return chroma.mix > 0.25 ? chroma.hue : null; }
+  function updateChroma(dt) {
+    let want = 0, k = 1.4, glow = 0, glowCol = [255, 236, 170];
+    const b = behavior;
+    if (golden.active && b.name === "golden") {
+      // wind-up: warms toward gold as it spins up
+      const p = clamp((now - b.start) / b.dur, 0, 1);
+      want = 0.55 * p * p; k = 3;
+      chroma.hue = GOLD_HUE; chroma.rate = 0;
+      glow = 0.35 * p * p;
+    } else if (golden.active && !golden.flung && golden.travel >= 0) {
+      const pulse = chargePulse(now - chroma.t0);
+      chroma.rate = pulse / HUE_PULSES;
+      chroma.beat += pulse * dt;
+      want = 1; k = 4;
+    } else {
+      if (chroma.rate > 0 && chroma.mix < 0.02) chroma.rate = 0;
+      k = golden.active ? 1.1 : 1.6;
+    }
+    if (b.name === "charge") {
+      // power shot: the ball heats up to a white-gold glow
+      const p = clamp((now - b.start) / b.dur, 0, 1);
+      glow = Math.max(glow, 0.9 * Math.pow(p, 1.8));
+      glowCol = mixRgb([150, 225, 255], [255, 214, 110], clamp((p - 0.3) / 0.6, 0, 1));
+    }
+    chroma.mix += (want - chroma.mix) * Math.min(1, dt * k);
+    chroma.hue += chroma.rate * dt;
+    if (chroma.mix > 0.004) {
+      // throb gently with the whooshes (smaller as they speed up, so it never strobes)
+      const throb = chroma.rate > 0 ? 0.5 + 0.5 * Math.sin(chroma.beat * Math.PI * 2) : 0;
+      glow = Math.max(glow, chroma.mix * (0.32 + 0.22 * throb / (1 + chroma.rate)));
+      if (chroma.rate > 0) glowCol = hsl(chroma.hue, 1, 0.72);
+    }
+    if (!renderer) return;
+    if (chroma.mix > 0.004 || glow > 0.004) {
+      const h = chroma.hue;
+      const c = (o, l) => hsl(h + o, 1, l).map((v) => v / 255);
+      renderer.setTint(c(0, 0.5), c(0.3, 0.6), c(-0.22, 0.58), chroma.mix, glow, glowCol.map((v) => v / 255));
+      tintSet = true;
+    } else if (tintSet) {
+      renderer.setTint([0, 0, 0], [0, 0, 0], [0, 0, 0], 0, 0);
+      tintSet = false;
+    }
+  }
+
   // ---------- impact force ----------
   // One 0..1 value per hit, from the ball's speed (px/s). Every hit effect
   // (sound volume + pitch, element wobble, image spin, sparks, hit stop) reads it,
@@ -444,6 +563,11 @@
   const FORCE_SPEED = 2000;   // speed that counts as a full-force hit
   const FORCE_MIN = 0.04;     // below this a hit is silent and moves nothing
   function impactForce(speed) { return clamp(Math.abs(speed) / FORCE_SPEED, 0, 1); }
+  // Past full force there is a second scale for really heavy hits (a hard throw, a
+  // power shot slamming into a wall): 0 at HEAVY_SPEED, 1 at HEAVY_FULL. It drives the
+  // cinematic extras (impact frame, shockwave, cracks, debris, shake, longer hit stop).
+  const HEAVY_SPEED = 2300, HEAVY_FULL = 6000;
+  function heavyForce(speed) { return clamp((Math.abs(speed) - HEAVY_SPEED) / (HEAVY_FULL - HEAVY_SPEED), 0, 1); }
   // very hard hits freeze the ball for a few frames so they feel heavy
   let hitStopUntil = 0;
   function hitStop(f) {
@@ -496,7 +620,8 @@
       stopRollSfx(true);
     } else if (rollSfx && now - rollSentAt > 0.08) {
       const rate = rollRate(vx);
-      if (Math.abs(rate - rollSentRate) > 0.01) {
+      // also re-sent every 0.4 s as a keep-alive: the background cuts a roll it stops hearing about
+      if (Math.abs(rate - rollSentRate) > 0.01 || now - rollSentAt > 0.4) {
         rollSentRate = rate; rollSentAt = now;
         browser.runtime.sendMessage({ type: "steelball-roll-rate", rate }).catch(() => {});
       }
@@ -510,6 +635,10 @@
   // a hidden page stops animating, so it would never send the roll's end: cut it now
   document.addEventListener("visibilitychange", () => { if (document.hidden) stopRollSfx(false); });
   window.addEventListener("pagehide", () => stopRollSfx(false));
+  // An open port to the background: it disconnects however this page goes away
+  // (closed, navigated, reloaded, frozen, script unloaded), and the background then
+  // cuts any loop this page started, even if the stop message never got out.
+  try { browser.runtime.connect({ name: "steelball-page" }); } catch (_) {}
   // side: "top" (landed on it), "side" (passed in from left/right) or "spin" (hit
   // from below and set spinning)
   function playElementHit(power, side) {
@@ -534,93 +663,590 @@
     stopSfx("power-shot-spin");
   }
 
-  // ---------- yellow impact VFX (golden spin collisions) ----------
-  // One full-window canvas, only drawn while bursts are alive.
+  // ---------- impact VFX ----------
+  // One full-window canvas above the ball, only drawn while particles are alive.
+  // Particle types:
+  //   flash  - radial glow            ring   - expanding shockwave ring
+  //   spark  - streak with gravity    streak - anime speed line shooting outward
+  //   star   - sharp impact star      dust   - soft puff (normal blending)
+  //   mote   - energy drawn in to the ball (follows it)
+  //   rect   - ripple round an element that now spins forever
+  //   glint  - four-point twinkle on the ball's highlight (follows it)
+  // c1 = glow colour, c2 = core colour ([r, g, b]); follow: drawn relative to the ball.
+  // The golden-spin bursts were always there; everything else is decoration and
+  // scales with the effects setting (S.effect, 0 = off).
   const fx = [];
   let vfxDirty = false, vfxW = 0, vfxH = 0, vfxDpr = 0, lastBurst = 0;
-  const vfxCtx = vfxEl.getContext("2d");
+  const vfxCtx = vfxEl.getContext("2d"), decalCtx = decalEl.getContext("2d");
+  const FX_MAX = 700;
+  const GOLD = [[255, 190, 40], [255, 236, 120]], SPARK_GOLD = [[255, 200, 50], [255, 248, 190]];
+  const SILVER = [[170, 190, 215], [240, 246, 255]], SPARK_SILVER = [[170, 190, 215], [245, 250, 255]];
+  const CYAN = [[110, 210, 255], [235, 250, 255]];
+  // the golden cycle's colours (glow, core) at hue h
+  const hueCols = (h) => [hsl(h, 1, 0.55), hsl(h, 1, 0.86)];
+  const fxScale = () => Math.min(S.effect, 1.5);
+  function pushFx(f) { if (fx.length < FX_MAX) fx.push(f); }
 
   // small: a smaller, silver version for hard hits outside the golden spin
   function spawnBurst(px, py, power, nx, ny, small = false) {
     if (now - lastBurst < 0.06) return;
     lastBurst = now;
+    const hue = small ? null : chromaHue();
+    const pal = hue !== null ? hueCols(hue) : small ? SILVER : GOLD;
     const k = small ? clamp(power / 1800, 0.2, 0.6) : clamp(power / 1800, 0.5, 1.6);
     if (!small) {
-      fx.push({ type: "flash", x: px, y: py, t0: now, life: 0.2, r: R * 1.8 * k });
-      fx.push({ type: "ring", x: px, y: py, t0: now + 0.07, life: 0.65, r0: R * 0.2, r1: R * 3.8 * k, w: R * 0.08 });
+      pushFx({ type: "flash", x: px, y: py, t0: now, life: 0.2, r: R * 1.8 * k, c1: pal[0], c2: pal[1] });
+      pushFx({ type: "ring", x: px, y: py, t0: now + 0.07, life: 0.65, r0: R * 0.2, r1: R * 3.8 * k, w: R * 0.08, c1: pal[0], c2: pal[1] });
     }
-    fx.push({ type: "ring", x: px, y: py, t0: now, life: small ? 0.3 : 0.5, r0: R * 0.3, r1: R * 2.6 * k, w: R * (small ? 0.1 : 0.22), silver: small });
+    pushFx({ type: "ring", x: px, y: py, t0: now, life: small ? 0.3 : 0.5, r0: R * 0.3, r1: R * 2.6 * k, w: R * (small ? 0.1 : 0.22), c1: pal[0], c2: pal[1] });
     const n = small ? Math.round(4 + 8 * k) : Math.round(12 + 8 * k);
     const base = Math.hypot(nx || 0, ny || 0) > 0 ? Math.atan2(ny, nx) : null;
     for (let i = 0; i < n; i++) {
       // sparks fly away from the surface that was hit (or all around)
       const a = base === null ? Math.random() * Math.PI * 2 : base + rand(-1.3, 1.3);
       const sp = rand(260, 820) * k;
-      fx.push({ type: "spark", x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t0: now, life: rand(0.3, 0.65) * (small ? 0.6 : 1), len: rand(0.25, 0.6) * R, w: rand(1.2, 2.6) * (small ? 0.7 : 1), silver: small });
+      const sc = hue !== null ? hueCols(hue + rand(-0.18, 0.18)) : small ? SPARK_SILVER : SPARK_GOLD;
+      pushFx({ type: "spark", x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t0: now, life: rand(0.3, 0.65) * (small ? 0.6 : 1), len: rand(0.25, 0.6) * R, w: rand(1.2, 2.6) * (small ? 0.7 : 1), c1: sc[0], c2: sc[1] });
+    }
+    if (!small && hue !== null && S.effect > 0) {
+      // golden cycle: a second, rainbow shockwave half a turn round the colour wheel
+      const c = hueCols(hue + 0.5);
+      pushFx({ type: "ring", x: px, y: py, t0: now + 0.12, life: 0.55, r0: R * 0.5, r1: R * 3 * k, w: R * 0.12, c1: c[0], c2: c[1] });
     }
   }
-  // sparks for a hard hit; the golden spin has its own bigger bursts
-  function impactSparks(px, py, speed, nx, ny) {
-    if (golden.active || impactForce(speed) < 0.7) return;
+
+  // anime "impact frame": a sharp white star and a ring of speed lines
+  function spawnImpactStar(px, py, f, nx, ny) {
+    if (!(S.effect > 0)) return;
+    const s = fxScale();
+    pushFx({ type: "star", x: px, y: py, t0: now, life: 0.14, r: R * (1.4 + 1.6 * f) * Math.min(1, 0.6 + 0.4 * s), rot: Math.random() * Math.PI, spikes: 5 + Math.floor(Math.random() * 3) });
+    const base = Math.hypot(nx || 0, ny || 0) > 0 ? Math.atan2(ny, nx) : null;
+    const n = Math.round((6 + 6 * f) * s);
+    for (let i = 0; i < n; i++) {
+      const a = base === null ? Math.random() * Math.PI * 2 : base + rand(-1.4, 1.4);
+      pushFx({ type: "streak", x: px, y: py, a, t0: now, life: rand(0.12, 0.22), r0: R * rand(0.4, 0.8), r1: R * rand(2.2, 3.6) * (0.6 + 0.4 * f), w: rand(1, 2.2), c1: CYAN[0], c2: CYAN[1] });
+    }
+  }
+
+  // a full ring of speed lines plus a shockwave, for launches (power shot, golden fling)
+  // amt (0..1) scales it down, e.g. for a hard throw
+  function spawnLaunch(px, py, ang, big, amt = 1) {
+    if (!(S.effect > 0)) return;
+    const s = fxScale() * amt, hue = chromaHue();
+    const pal = hue !== null ? hueCols(hue) : big ? GOLD : [[255, 214, 110], [255, 250, 225]];
+    pushFx({ type: "flash", x: px, y: py, t0: now, life: 0.25, r: R * (big ? 3.4 : 2.4), c1: pal[0], c2: pal[1] });
+    for (let i = 0; i < (big ? 3 : 2); i++) {
+      const c = hue !== null ? hueCols(hue + i * 0.33) : pal;
+      pushFx({ type: "ring", x: px, y: py, t0: now + i * 0.06, life: 0.5 + i * 0.12, r0: R * 0.6, r1: R * (big ? 6 : 4.2) * (1 - i * 0.2), w: R * (0.18 - i * 0.04), c1: c[0], c2: c[1] });
+    }
+    const n = Math.round((big ? 26 : 18) * s);
+    for (let i = 0; i < n; i++) {
+      // the lines mostly trail behind the shot, like it tore free
+      const back = ang === null ? Math.random() * Math.PI * 2 : ang + Math.PI + rand(-1.1, 1.1);
+      const a = Math.random() < 0.7 ? back : Math.random() * Math.PI * 2;
+      const c = hue !== null ? hueCols(hue + rand(-0.2, 0.2)) : CYAN;
+      pushFx({ type: "streak", x: px, y: py, a, t0: now + rand(0, 0.05), life: rand(0.18, 0.34), r0: R * rand(0.6, 1.2), r1: R * rand(3, big ? 7 : 5), w: rand(1.2, 2.8), c1: c[0], c2: c[1] });
+    }
+  }
+
+  // dust kicked up where the ball slams into the floor or lands hard on an element
+  function spawnDust(px, py, speed) {
+    if (!(S.effect > 0) || speed < 520) return;
+    const f = clamp((speed - 520) / 1500, 0, 1), n = Math.round((4 + 8 * f) * fxScale());
+    for (let i = 0; i < n; i++) {
+      const side = i % 2 ? 1 : -1, sp = rand(60, 220) * (0.6 + f);
+      pushFx({ type: "dust", x: px + side * rand(0, R * 0.5), y: py - rand(0, R * 0.25), vx: side * sp, vy: -rand(10, 70) * (0.5 + f), t0: now, life: rand(0.45, 0.8), r0: R * rand(0.18, 0.3), r1: R * rand(0.5, 0.85) * (0.7 + 0.5 * f) });
+    }
+  }
+
+  // sparks and an impact frame for a hard hit; the golden spin has its own bigger bursts
+  // onElement: it hit a page element (not a window edge)
+  function impactSparks(px, py, speed, nx, ny, onElement = false) {
+    const f = impactForce(speed);
+    if (golden.active || f < 0.7) return;
     spawnBurst(px, py, speed, nx, ny, true);
+    if (f >= 0.85) spawnImpactStar(px, py, f, nx, ny);
+    if (Math.abs(speed) > HEAVY_SPEED) heavyImpact(px, py, Math.abs(speed), nx, ny, onElement);
+  }
+
+  // ---------- heavy impacts ----------
+  // A really hard hit gets the full cinematic treatment, all scaled by hv (heavyForce):
+  //   hit stop     the ball freezes longer (up to ~0.15 s) while the impact frame shows
+  //   impact frame the page darkens toward the edges and black manga focus lines rush
+  //                in on the point of impact, with a short white flash
+  //   shockwave    a chromatic (red/cyan split) ring, plus a flat ring along the surface
+  //   cracks       jagged cracks with branches: on the screen glass for the window edges,
+  //                into the element for elements; they linger and fade
+  //   debris       spinning shards and hot embers, a big dust cloud on floors and tops
+  //   shake        the ball's layers shake and nearby page elements are knocked away
+  //   boom         a low, slowed-down copy of the hit sound under the normal one
+  // surface: true when it hit an element (cracks go into it), false for the window edges.
+  // Anime impact frames: for a few frames the whole screen (page, ball and effects)
+  // snaps to a stark black-and-white negative, then (on harder hits) to a hard
+  // black-and-white positive, then back. It runs while the hit stop holds the ball.
+  // At most one a second, so repeated hits can't make the screen strobe.
+  let lastNegative = -9;
+  function negativeFlash(hv) {
+    if (now - lastNegative < 1) return;
+    lastNegative = now;
+    const t1 = 50 + 30 * hv, t2 = hv > 0.55 ? 40 + 30 * hv : 0, dur = t1 + t2;
+    const second = "grayscale(1) contrast(3.4) brightness(1.1)";
+    const kf = [{ visibility: "visible", backdropFilter: "invert(1) grayscale(1) contrast(2.8)", offset: 0, easing: "step-end" }];
+    if (t2) kf.push({ visibility: "visible", backdropFilter: second, offset: t1 / dur, easing: "step-end" });
+    kf.push({ visibility: "visible", backdropFilter: t2 ? second : kf[0].backdropFilter, offset: 1 });
+    try { impactEl.animate(kf, { duration: dur }); } catch (_) { /* no Web Animations */ }
+  }
+
+  const reducedMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (_) { return false; } };
+  let lastHeavy = 0;
+  function heavyImpact(px, py, speed, nx, ny, onElement = false) {
+    const hv = heavyForce(speed);
+    if (now - lastHeavy < 0.12) return;
+    lastHeavy = now;
+    if (!behavior.zigzag) hitStopUntil = Math.max(hitStopUntil, now + 0.06 + 0.09 * hv);
+    playSfx("wall-hit", 0.55 + 0.45 * hv, 0, 0, 0.5 + 0.08 * Math.random());   // the boom under the crack
+    knockAround(px, py, speed, hv);
+    if (!(S.effect > 0)) return;
+    const s = fxScale(), calm = reducedMotion();
+    const tang = Math.atan2(ny, nx) + Math.PI / 2;                 // along the surface
+    // white-hot core flash
+    pushFx({ type: "flash", x: px, y: py, t0: now, life: 0.16 + 0.1 * hv, r: R * (3 + 3.5 * hv), c1: [255, 170, 80], c2: [255, 255, 245] });
+    // impact frame
+    if (!calm) {
+      const lines = [];
+      const n = Math.round((50 + 50 * hv) * Math.min(1, s));
+      for (let i = 0; i < n; i++) lines.push({ a: Math.random() * Math.PI * 2, w: rand(0.004, 0.018), in: rand(2.6, 6) });
+      pushFx({ type: "frame", x: px, y: py, t0: now, life: 0.13 + 0.12 * hv, hv, lines });
+      shakeLayers(4 + 14 * hv, 0.22 + 0.25 * hv);
+      if (hv > 0.3) negativeFlash(hv);
+    }
+    // shockwaves: a round chromatic one, then a flat one hugging the surface
+    pushFx({ type: "shock", x: px, y: py, t0: now, life: 0.45 + 0.2 * hv, r0: R * 0.5, r1: R * (5 + 6 * hv), w: R * (0.12 + 0.1 * hv), sq: 1, rot: 0 });
+    pushFx({ type: "shock", x: px, y: py, t0: now + 0.04, life: 0.6 + 0.25 * hv, r0: R * 0.8, r1: R * (7 + 9 * hv), w: R * (0.18 + 0.12 * hv), sq: 0.22, rot: tang });
+    // cracks
+    if (hv > 0.15) spawnCracks(px, py, nx, ny, hv, onElement);
+    // shards and embers fly off the surface
+    const base = Math.atan2(ny, nx);
+    const nShard = Math.round((5 + 14 * hv) * s);
+    for (let i = 0; i < nShard; i++) {
+      const a = base + rand(-1.2, 1.2), sp = rand(350, 1100) * (0.6 + 0.6 * hv);
+      pushFx({ type: "shard", x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t0: now, life: rand(0.6, 1.2), size: R * rand(0.08, 0.2), rot: Math.random() * 6.3, spin: rand(-18, 18), glass: !onElement, bounced: false });
+    }
+    const nEmber = Math.round((10 + 26 * hv) * s);
+    for (let i = 0; i < nEmber; i++) {
+      const a = base + rand(-1.35, 1.35), sp = rand(600, 1700) * (0.6 + 0.5 * hv);
+      const hot = Math.random() < 0.5 ? [[255, 130, 40], [255, 236, 190]] : [[255, 200, 80], [255, 255, 235]];
+      pushFx({ type: "spark", x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t0: now, life: rand(0.5, 1.1), len: rand(0.3, 0.8) * R, w: rand(1.2, 2.4), c1: hot[0], c2: hot[1] });
+    }
+    // a big low dust cloud rolling out along floors and element tops
+    if (ny < -0.5) {
+      const nd = Math.round((6 + 12 * hv) * s);
+      for (let i = 0; i < nd; i++) {
+        const side = i % 2 ? 1 : -1, sp = rand(200, 700) * (0.5 + hv);
+        pushFx({ type: "dust", x: px + side * rand(0, R * 0.4), y: py - rand(0, R * 0.3), vx: side * sp, vy: -rand(20, 140) * (0.5 + hv), t0: now, life: rand(0.7, 1.3), r0: R * rand(0.3, 0.5), r1: R * rand(0.9, 1.6) * (0.7 + 0.6 * hv) });
+      }
+    }
+  }
+
+  // Jagged cracks from the point of impact. On a window edge the "screen glass" cracks
+  // (they spread over the page, with a few web strands between them); on an element
+  // they run into it, away from the ball.
+  function spawnCracks(px, py, nx, ny, hv, onElement) {
+    const into = onElement ? Math.atan2(-ny, -nx) : Math.atan2(ny, nx);
+    const n = Math.round(4 + 5 * hv);
+    const paths = [];
+    const grow = (x0, y0, a, len, depth) => {
+      const pts = [[x0, y0]];
+      const segs = 4 + Math.floor(Math.random() * 4);
+      let cx = x0, cy = y0;
+      for (let i = 0; i < segs; i++) {
+        a += rand(-0.45, 0.45);
+        const l = len / segs * rand(0.6, 1.4);
+        cx += Math.cos(a) * l; cy += Math.sin(a) * l;
+        pts.push([cx, cy]);
+        if (depth < 2 && Math.random() < 0.3) grow(cx, cy, a + (Math.random() < 0.5 ? -1 : 1) * rand(0.4, 0.9), len * rand(0.25, 0.5), depth + 1);
+      }
+      paths.push({ pts, w: depth ? 0.9 : 1.6 + hv });
+    };
+    const ends = [];
+    for (let i = 0; i < n; i++) {
+      const a = into + (i / (n - 1 || 1) - 0.5) * Math.PI * 1.15 + rand(-0.15, 0.15);
+      const len = R * rand(1.6, 3.4) * (0.6 + 0.9 * hv);
+      grow(px, py, a, len, 0);
+      ends.push(paths[paths.length - 1].pts);
+    }
+    if (!onElement) {
+      // web strands across neighbouring cracks
+      for (let i = 0; i + 1 < ends.length; i++) {
+        const a = ends[i], b = ends[i + 1], k = Math.min(a.length, b.length) - 1;
+        const j = Math.max(1, Math.floor(k * rand(0.3, 0.7)));
+        if (a[j] && b[j]) paths.push({ pts: [a[j], [(a[j][0] + b[j][0]) / 2 + rand(-4, 4), (a[j][1] + b[j][1]) / 2 + rand(-4, 4)], b[j]], w: 0.8 });
+      }
+    }
+    pushFx({ type: "crack", x: px, y: py, t0: now, life: 1.6 + 1.2 * hv, paths });
+  }
+
+  // knock the page elements around the impact outward (silently: the hit has its own sound)
+  function knockAround(px, py, speed, hv) {
+    if (!S.interact) return;
+    const reach = R * (4 + 8 * hv), big = viewW() * viewH() * 0.25;
+    for (const p of platforms) {
+      if (p.area > big) continue;
+      const cx = clamp(px, p.left, p.right), cy = clamp(py, p.top, p.bottom);
+      const d = Math.hypot(cx - px, cy - py);
+      if (d > reach) continue;
+      const k = 1 - d / reach, l = Math.hypot((p.left + p.right) / 2 - px, (p.top + p.bottom) / 2 - py) || 1;
+      bump(p.el, speed * (0.35 + 0.65 * k), ((p.left + p.right) / 2 - px) / l, ((p.top + p.bottom) / 2 - py) / l);
+    }
+  }
+
+  // camera shake for the ball's own layers (the page itself is never moved: shaking
+  // <html> would break fixed headers on many sites)
+  function shakeLayers(amp, dur) {
+    const n = Math.max(4, Math.round(dur / 0.028)), kf = [];
+    for (let i = 0; i < n; i++) {
+      const d = Math.pow(1 - i / n, 2) * amp;
+      kf.push({ translate: `${(rand(-1, 1) * d).toFixed(1)}px ${(rand(-1, 1) * d).toFixed(1)}px` });
+    }
+    kf.push({ translate: "0px 0px" });
+    for (const el of [shadowEl, ballEl, ringsBack, ringsFront, trailEl, vfxEl]) {
+      try { el.animate(kf, { duration: dur * 1000, easing: "linear" }); } catch (_) { /* no Web Animations */ }
+    }
+  }
+
+  // an element that now spins forever: a coloured ripple traces its outline
+  function spawnRectRipple(rc) {
+    if (!(S.effect > 0) || rc.width * rc.height > viewW() * viewH() * 0.3) return;
+    const hue = chromaHue(), pal = hue !== null ? hueCols(hue) : GOLD;
+    for (let i = 0; i < 2; i++) {
+      pushFx({ type: "rect", x: rc.left, y: rc.top, w: rc.width, h: rc.height, t0: now + i * 0.12, life: 0.6, pad: R * (1.1 + i * 0.6), c1: pal[0], c2: pal[1] });
+    }
+  }
+
+  // particle types drawn with normal blending (all others are additive)
+  const SOLID_FX = new Set(["dust", "crack", "shard", "frame"]);
+  // Anime impact frame: the page darkens toward the edges and black focus lines rush
+  // in on the point of impact; a short white flash at the very start.
+  function drawImpactFrame(g, f, q, w, h) {
+    const a = 1 - q, diag = Math.hypot(w, h);
+    if (q < 0.25) {
+      g.fillStyle = `rgba(255,255,255,${(0.22 * f.hv * (1 - q / 0.25)).toFixed(3)})`;
+      g.fillRect(0, 0, w, h);
+    }
+    const vg = g.createRadialGradient(f.x, f.y, R * 2.5, f.x, f.y, diag);
+    vg.addColorStop(0, "rgba(8,6,18,0)");
+    vg.addColorStop(1, `rgba(8,6,18,${((0.25 + 0.3 * f.hv) * a).toFixed(3)})`);
+    g.fillStyle = vg; g.fillRect(0, 0, w, h);
+    // the lines close in a little over the frame, and jitter each frame like hand-drawn ones
+    g.fillStyle = `rgba(10,10,18,${(0.7 * Math.min(1, a * 1.6)).toFixed(3)})`;
+    g.beginPath();
+    for (const l of f.lines) {
+      const ang = l.a + rand(-0.006, 0.006), rin = R * l.in * (1.15 - 0.3 * q);
+      const ca = Math.cos(ang), sa = Math.sin(ang), wd = l.w;
+      g.moveTo(f.x + ca * rin, f.y + sa * rin);
+      g.lineTo(f.x + Math.cos(ang - wd) * diag, f.y + Math.sin(ang - wd) * diag);
+      g.lineTo(f.x + Math.cos(ang + wd) * diag, f.y + Math.sin(ang + wd) * diag);
+      g.closePath();
+    }
+    g.fill();
   }
 
   function drawVfx(dt) {
     if (!fx.length) {
-      if (vfxDirty) { vfxCtx.setTransform(1, 0, 0, 1, 0, 0); vfxCtx.clearRect(0, 0, vfxEl.width, vfxEl.height); vfxDirty = false; }
+      if (vfxDirty) {
+        for (const [c, el] of [[vfxCtx, vfxEl], [decalCtx, decalEl]]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, el.width, el.height); }
+        vfxDirty = false;
+      }
       return;
     }
     const w = viewW(), h = viewH(), dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (w !== vfxW || h !== vfxH || dpr !== vfxDpr) {
       vfxW = w; vfxH = h; vfxDpr = dpr;
-      vfxEl.width = Math.round(w * dpr); vfxEl.height = Math.round(h * dpr);
-      vfxEl.style.width = w + "px"; vfxEl.style.height = h + "px";
+      for (const el of [vfxEl, decalEl]) {
+        el.width = Math.round(w * dpr); el.height = Math.round(h * dpr);
+        el.style.width = w + "px"; el.style.height = h + "px";
+      }
     }
-    const g = vfxCtx;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
-    g.globalCompositeOperation = "lighter";
-    g.lineCap = "round";
+    const g = vfxCtx, dg = decalCtx;
+    for (const c of [g, dg]) {
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.clearRect(0, 0, w, h);
+      c.lineCap = "round"; c.lineJoin = "round";
+    }
     vfxDirty = true;
+    // dust, cracks, debris and the impact frame first, with normal blending (they
+    // have to show on light pages too)
+    g.globalCompositeOperation = "source-over";
     for (let i = fx.length - 1; i >= 0; i--) {
       const f = fx[i];
+      if (!SOLID_FX.has(f.type)) continue;
       const age = now - f.t0;
       if (age > f.life) { fx.splice(i, 1); continue; }
       if (age < 0) continue;
       const q = age / f.life, a = 1 - q;
+      if (f.type === "frame") { drawImpactFrame(g, f, q, w, h); continue; }
+      if (f.type === "crack") {
+        // grows out in the first ~70 ms, holds, then fades
+        const grow = clamp(age / 0.07, 0, 1), fade = clamp((1 - q) / 0.45, 0, 1);
+        for (const pth of f.paths) {
+          const m = Math.max(2, Math.ceil(pth.pts.length * grow));
+          dg.beginPath();
+          for (let j = 0; j < m; j++) j ? dg.lineTo(pth.pts[j][0], pth.pts[j][1]) : dg.moveTo(pth.pts[j][0], pth.pts[j][1]);
+          dg.strokeStyle = `rgba(18,20,28,${(0.62 * fade).toFixed(3)})`;
+          dg.lineWidth = pth.w;
+          dg.stroke();
+          dg.save(); dg.translate(0.8, 0.8);
+          dg.strokeStyle = `rgba(255,255,255,${(0.55 * fade).toFixed(3)})`;
+          dg.lineWidth = Math.max(0.6, pth.w * 0.5);
+          dg.stroke();
+          dg.restore();
+        }
+        if (age < 0.25) {
+          // white-hot for a moment right where it hit
+          const hq = 1 - age / 0.25, gr = dg.createRadialGradient(f.x, f.y, 0, f.x, f.y, R * 1.4);
+          gr.addColorStop(0, `rgba(255,240,210,${(0.6 * hq).toFixed(3)})`);
+          gr.addColorStop(1, "rgba(255,200,120,0)");
+          dg.fillStyle = gr; dg.fillRect(f.x - R * 1.4, f.y - R * 1.4, R * 2.8, R * 2.8);
+        }
+        continue;
+      }
+      if (f.type === "shard") {
+        f.vy += GRAVITY * dt; f.vx *= Math.exp(-dt * 0.8);
+        f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.spin * dt;
+        const fl = floorY() + R;
+        if (f.y > fl && f.vy > 0 && !f.bounced) { f.y = fl; f.vy *= -0.3; f.vx *= 0.5; f.spin *= 0.4; f.bounced = true; }
+        const al = Math.min(1, a * 2.5), sz = f.size;
+        g.save(); g.translate(f.x, f.y); g.rotate(f.rot);
+        g.beginPath(); g.moveTo(sz, 0); g.lineTo(-sz * 0.6, sz * 0.7); g.lineTo(-sz * 0.4, -sz * 0.8); g.closePath();
+        g.fillStyle = f.glass ? `rgba(200,225,245,${(0.55 * al).toFixed(3)})` : `rgba(70,74,86,${(0.85 * al).toFixed(3)})`;
+        g.fill();
+        g.strokeStyle = f.glass ? `rgba(255,255,255,${(0.9 * al).toFixed(3)})` : `rgba(210,215,225,${(0.6 * al).toFixed(3)})`;
+        g.lineWidth = 0.8; g.stroke();
+        g.restore();
+        continue;
+      }
+      f.vx *= Math.exp(-dt * 4); f.vy = f.vy * Math.exp(-dt * 3) - 30 * dt;
+      f.x += f.vx * dt; f.y += f.vy * dt;
+      const r = lerp(f.r0, f.r1, 1 - Math.pow(1 - q, 2));
+      const gr = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+      gr.addColorStop(0, `rgba(200,192,180,${(0.32 * a * a).toFixed(3)})`);
+      gr.addColorStop(1, "rgba(200,192,180,0)");
+      g.fillStyle = gr;
+      g.fillRect(f.x - r, f.y - r, r * 2, r * 2);
+    }
+    g.globalCompositeOperation = "lighter";
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const f = fx[i];
+      if (SOLID_FX.has(f.type)) continue;
+      const age = now - f.t0;
+      if (age > f.life) { fx.splice(i, 1); continue; }
+      if (age < 0) continue;
+      const q = age / f.life, a = 1 - q;
+      const c1 = f.c1 || GOLD[0], c2 = f.c2 || GOLD[1];
+      if (f.type === "shock") {
+        // chromatic shockwave: red and cyan copies split apart around a white core
+        const e = 1 - Math.pow(1 - q, 3), r = f.r0 + (f.r1 - f.r0) * e, sp = 2 + R * 0.12 * e;
+        g.save(); g.translate(f.x, f.y); g.rotate(f.rot); g.scale(1, f.sq);
+        const ring = (rr, col, lw) => { g.beginPath(); g.arc(0, 0, Math.max(0.1, rr), 0, Math.PI * 2); g.strokeStyle = col; g.lineWidth = lw; g.stroke(); };
+        const lw = (f.w * a + 1) / Math.max(f.sq, 0.35);
+        ring(r + sp, `rgba(255,60,70,${(0.55 * a).toFixed(3)})`, lw);
+        ring(r - sp, `rgba(60,200,255,${(0.55 * a).toFixed(3)})`, lw);
+        ring(r, `rgba(255,255,255,${(0.85 * a).toFixed(3)})`, lw * 0.55);
+        g.restore();
+        continue;
+      }
       if (f.type === "flash") {
         const gr = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r);
         gr.addColorStop(0, `rgba(255,255,235,${(0.95 * a).toFixed(3)})`);
-        gr.addColorStop(0.35, `rgba(255,220,70,${(0.7 * a).toFixed(3)})`);
-        gr.addColorStop(1, "rgba(255,190,30,0)");
+        gr.addColorStop(0.35, rgba(c2, 0.7 * a));
+        gr.addColorStop(1, rgba(c1, 0));
         g.fillStyle = gr;
         g.fillRect(f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
       } else if (f.type === "ring") {
         const e = 1 - Math.pow(1 - q, 3);
         const r = f.r0 + (f.r1 - f.r0) * e;
-        g.beginPath(); g.arc(f.x, f.y, r, 0, Math.PI * 2);
-        g.strokeStyle = f.silver ? `rgba(170,190,215,${(0.25 * a).toFixed(3)})` : `rgba(255,190,40,${(0.25 * a).toFixed(3)})`;
+        const fxp = f.follow ? x : f.x, fyp = f.follow ? y : f.y;
+        g.beginPath(); g.arc(fxp, fyp, r, 0, Math.PI * 2);
+        g.strokeStyle = rgba(c1, 0.25 * a * (f.alpha || 1));
         g.lineWidth = f.w * 3 * a + 1;
         g.stroke();
-        g.strokeStyle = f.silver ? `rgba(240,246,255,${(0.9 * a).toFixed(3)})` : `rgba(255,236,120,${(0.9 * a).toFixed(3)})`;
+        g.strokeStyle = rgba(c2, 0.9 * a * (f.alpha || 1));
         g.lineWidth = f.w * a + 0.8;
         g.stroke();
-      } else {
+      } else if (f.type === "spark") {
         f.vx *= Math.exp(-dt * 3); f.vy *= Math.exp(-dt * 3);
         f.vy += 900 * dt;
         f.x += f.vx * dt; f.y += f.vy * dt;
         const sp = Math.hypot(f.vx, f.vy) || 1;
         const tx = f.x - (f.vx / sp) * f.len * a, ty = f.y - (f.vy / sp) * f.len * a;
         g.beginPath(); g.moveTo(tx, ty); g.lineTo(f.x, f.y);
-        g.strokeStyle = f.silver ? `rgba(170,190,215,${(0.35 * a).toFixed(3)})` : `rgba(255,200,50,${(0.35 * a).toFixed(3)})`;
+        g.strokeStyle = rgba(c1, 0.35 * a);
         g.lineWidth = f.w * 3;
         g.stroke();
-        g.strokeStyle = f.silver ? `rgba(245,250,255,${a.toFixed(3)})` : `rgba(255,248,190,${a.toFixed(3)})`;
+        g.strokeStyle = rgba(c2, a);
         g.lineWidth = f.w;
+        g.stroke();
+      } else if (f.type === "streak") {
+        // both ends rush outward; the line stretches, then thins away
+        const e = 1 - Math.pow(1 - q, 2.2);
+        const r0 = lerp(f.r0, f.r1 * 0.85, Math.pow(q, 0.8)), r1 = lerp(f.r0 * 1.2, f.r1, e);
+        const ca = Math.cos(f.a), sa = Math.sin(f.a);
+        g.beginPath(); g.moveTo(f.x + ca * r0, f.y + sa * r0); g.lineTo(f.x + ca * r1, f.y + sa * r1);
+        g.strokeStyle = rgba(c1, 0.3 * a);
+        g.lineWidth = f.w * 3.2 * a + 0.5;
+        g.stroke();
+        g.strokeStyle = rgba(c2, 0.95 * a);
+        g.lineWidth = f.w * a + 0.4;
+        g.stroke();
+      } else if (f.type === "star") {
+        const r = f.r * (0.55 + 0.45 * Math.sqrt(q)), n = f.spikes;
+        g.beginPath();
+        for (let j = 0; j < n * 2; j++) {
+          const ang = f.rot + (j / (n * 2)) * Math.PI * 2;
+          const rr = j % 2 ? r * 0.16 : r * (j % 4 ? 0.7 : 1);
+          g.lineTo(f.x + Math.cos(ang) * rr, f.y + Math.sin(ang) * rr);
+        }
+        g.closePath();
+        g.fillStyle = `rgba(255,255,255,${(0.85 * a).toFixed(3)})`;
+        g.fill();
+        g.strokeStyle = `rgba(140,215,255,${(0.6 * a).toFixed(3)})`;
+        g.lineWidth = 2;
+        g.stroke();
+      } else if (f.type === "mote") {
+        // spirals in to the ball from where it was born
+        const e = q * q;
+        const r = f.r * (1 - e), ang = f.a + f.spin * e;
+        const r2 = f.r * (1 - Math.max(0, q - 0.08) ** 2), ang2 = f.a + f.spin * Math.max(0, q - 0.08) ** 2;
+        const mx = x + Math.cos(ang) * r, my = y + Math.sin(ang) * r;
+        const tx = x + Math.cos(ang2) * r2, ty = y + Math.sin(ang2) * r2;
+        const al = Math.min(1, q * 4) * (r > RS ? 1 : r / RS);
+        g.beginPath(); g.moveTo(tx, ty); g.lineTo(mx, my);
+        g.strokeStyle = rgba(c1, 0.35 * al);
+        g.lineWidth = f.w * 3;
+        g.stroke();
+        g.strokeStyle = rgba(c2, 0.95 * al);
+        g.lineWidth = f.w;
+        g.stroke();
+      } else if (f.type === "rect") {
+        const e = 1 - Math.pow(1 - q, 3), pad = f.pad * e;
+        const rx = f.x - pad, ry = f.y - pad, rw = f.w + pad * 2, rh = f.h + pad * 2, rr = Math.min(R * 0.4 + pad, rw / 2, rh / 2);
+        g.beginPath();
+        if (g.roundRect) g.roundRect(rx, ry, rw, rh, rr); else g.rect(rx, ry, rw, rh);
+        g.strokeStyle = rgba(c1, 0.3 * a);
+        g.lineWidth = R * 0.25 * a + 1;
+        g.stroke();
+        g.strokeStyle = rgba(c2, 0.85 * a);
+        g.lineWidth = R * 0.06 * a + 0.8;
+        g.stroke();
+      } else if (f.type === "glint") {
+        const s = Math.sin(Math.PI * q), gx = x + f.ox * R, gy = y + f.oy * R, L = R * 0.55 * s;
+        const gr = g.createRadialGradient(gx, gy, 0, gx, gy, R * 0.3 * s + 0.1);
+        gr.addColorStop(0, `rgba(255,255,255,${(0.7 * s).toFixed(3)})`);
+        gr.addColorStop(1, "rgba(255,255,255,0)");
+        g.fillStyle = gr;
+        g.fillRect(gx - R * 0.3, gy - R * 0.3, R * 0.6, R * 0.6);
+        g.save();
+        g.translate(gx, gy); g.rotate(f.rot + q * 0.6);
+        g.strokeStyle = `rgba(255,255,255,${(0.9 * s).toFixed(3)})`;
+        g.lineWidth = Math.max(1, R * 0.035);
+        g.beginPath();
+        g.moveTo(-L, 0); g.lineTo(L, 0); g.moveTo(0, -L * 0.7); g.lineTo(0, L * 0.7);
+        g.stroke();
+        g.restore();
+      }
+    }
+    g.globalCompositeOperation = "source-over";
+  }
+
+  // ---------- speed trail (behind the ball) ----------
+  // A glowing ribbon that streams off the ball when it flies fast, with faint
+  // afterimages of the ball at full speed. Rainbow during the golden cycle.
+  const trailCtx = trailEl.getContext("2d");
+  const trail = [];   // { x, y, t, a, c }  a = strength 0..1, c = colour
+  let trailDirty = false, trailW = 0, trailH = 0, trailDpr = 0;
+  function clearTrail(keep) {
+    if (!keep) trail.length = 0;
+    if (trailDirty) { trailCtx.setTransform(1, 0, 0, 1, 0, 0); trailCtx.clearRect(0, 0, trailEl.width, trailEl.height); trailDirty = false; }
+  }
+  function drawTrail(mvx, mvy) {
+    const sp = Math.hypot(mvx, mvy);
+    const b = behavior.name, spiral = b === "goldenSpiral", shot = b === "shoot" && now < behavior.until;
+    let a = clamp((sp - 1000) / 1400, 0, 1);
+    if (spiral) a = clamp(0.35 + sp / 2500, 0, 1);
+    if (shot) a = Math.max(a, clamp(sp / 2400, 0, 1));
+    if (drag || pocketState !== "out" || !(S.effect > 0)) a = 0;
+    a *= Math.min(1, S.effect);
+    const last = trail[trail.length - 1];
+    if (last && Math.hypot(x - last.x, y - last.y) > Math.max(400, sp * 0.1)) trail.length = 0;   // teleported: don't draw a line across the screen
+    const hue = chromaHue();
+    const c = hue !== null ? hsl(hue, 1, 0.6) : (golden.active ? [255, 200, 70] : shot ? [255, 205, 110] : [130, 215, 255]);
+    if (a > 0 || trail.length) trail.push({ x, y, t: now, a, c });
+    const keep = spiral || golden.active ? 0.34 : 0.2;
+    while (trail.length && now - trail[0].t > keep) trail.shift();
+    if (trail.length < 2 || !trail.some((p) => p.a > 0.01)) { clearTrail(true); return; }
+
+    const w = viewW(), h = viewH(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (w !== trailW || h !== trailH || dpr !== trailDpr) {
+      trailW = w; trailH = h; trailDpr = dpr;
+      trailEl.width = Math.round(w * dpr); trailEl.height = Math.round(h * dpr);
+      trailEl.style.width = w + "px"; trailEl.style.height = h + "px";
+    }
+    const g = trailCtx;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.globalCompositeOperation = "lighter";
+    g.lineCap = "round"; g.lineJoin = "round";
+    trailDirty = true;
+
+    // afterimages: soft copies of the ball every few hundredths of a second
+    for (let i = 0; i < trail.length - 1; i += 3) {
+      const p = trail[i], k = 1 - (now - p.t) / keep;
+      if (p.a < 0.55 || k <= 0) continue;
+      const gr = g.createRadialGradient(p.x, p.y, R * 0.2, p.x, p.y, R);
+      gr.addColorStop(0, rgba(p.c, 0.1 * k * p.a));
+      gr.addColorStop(0.8, rgba(p.c, 0.16 * k * p.a));
+      gr.addColorStop(1, rgba(p.c, 0));
+      g.fillStyle = gr;
+      g.fillRect(p.x - R, p.y - R, R * 2, R * 2);
+    }
+    // the ribbon: wide soft glow, then a bright core, tapering toward the tail
+    for (const pass of [0, 1]) {
+      for (let i = 1; i < trail.length; i++) {
+        const p0 = trail[i - 1], p1 = trail[i];
+        const k = 1 - (now - p1.t) / keep, s = p1.a * k;
+        if (s < 0.01) continue;
+        g.beginPath(); g.moveTo(p0.x, p0.y); g.lineTo(p1.x, p1.y);
+        if (pass === 0) {
+          g.strokeStyle = rgba(p1.c, 0.22 * s);
+          g.lineWidth = R * (0.4 + 1.3 * k) * Math.min(1, p1.a + 0.3);
+        } else {
+          g.strokeStyle = rgba(mixRgb(p1.c, [255, 255, 255], 0.65), 0.75 * s);
+          g.lineWidth = R * (0.08 + 0.42 * k) * Math.min(1, p1.a + 0.3);
+        }
         g.stroke();
       }
     }
     g.globalCompositeOperation = "source-over";
+  }
+
+  // ---------- power-shot charge VFX ----------
+  // Energy streams in to the ball from all round it, pressure rings pulse off it
+  // faster and faster, and the ball itself heats to a white-gold glow (updateChroma).
+  let chargeMoteAcc = 0, chargePulseAt = 0, nextGlint = 0;
+  function chargeVfx(p, dt) {
+    if (!(S.effect > 0)) return;
+    const s = fxScale();
+    chargeMoteAcc += (8 + 70 * p * p) * s * dt;
+    const pal = [mixRgb([110, 210, 255], [255, 196, 60], clamp((p - 0.35) / 0.5, 0, 1)), mixRgb([235, 250, 255], [255, 246, 200], p)];
+    while (chargeMoteAcc >= 1) {
+      chargeMoteAcc -= 1;
+      pushFx({ type: "mote", follow: true, t0: now, life: rand(0.35, 0.6) * (1.2 - 0.5 * p), r: R * rand(2.2, 4.5), a: Math.random() * Math.PI * 2, spin: rand(1.2, 2.6) * (Math.random() < 0.5 ? -1 : 1), w: rand(1, 2.2), c1: pal[0], c2: pal[1] });
+    }
+    const gap = 0.5 - 0.38 * p;
+    if (p > 0.15 && now - chargePulseAt > gap) {
+      chargePulseAt = now;
+      pushFx({ type: "ring", follow: true, t0: now, life: 0.45, r0: RS * 1.05, r1: RS * (2.2 + 1.6 * p), w: R * (0.04 + 0.08 * p), alpha: 0.35 + 0.5 * p, c1: pal[0], c2: pal[1] });
+    }
   }
 
   function applySize(r) {
@@ -786,7 +1412,7 @@
     const max = Math.min(els.length, 15000);
     for (let i = 0; i < max; i++) {
       const el = els[i];
-      if (el === host) continue;
+      if (el === host || (dbg.ignore && dbg.ignore.contains(el))) continue;
       const r = el.getBoundingClientRect();
       if (r.right < 0 || r.left > vw || r.bottom < 0 || r.top > vh) continue;
       const img = isImage(el);
@@ -853,6 +1479,7 @@
     spawnBurst(hx, hy, Math.max(1200, Math.hypot(vx, vy)), x - hx, y - hy);
     if (!isImage(el) && rc.width * rc.height > viewW() * viewH() * 0.3) { bump(el, 1500, 0, -1, "side"); return; } // not whole layouts
     spinsForever.add(el);
+    spawnRectRipple(rc);
     playElementHit(2000, "spin");
     const sgn = Math.abs(dir) > 1 ? Math.sign(dir) : (Math.random() < 0.5 ? -1 : 1);
     try {
@@ -898,9 +1525,10 @@
     const a = 0.12 + 0.88 * f * f;
     const big = el.getBoundingClientRect();
     const scale = clamp(160 / Math.max(big.width, big.height, 1), 0.25, 1); // big things move less
-    const push = 6 + 16 * f;                                                 // knockback distance (px)
-    const mx = dx * push * a * scale, my = dy * push * a * scale, rot = (Math.random() - 0.5) * 8 * a * scale;
-    const dur = 300 + 320 * f;
+    const hv = heavyForce(power);
+    const push = 6 + 16 * f + 34 * hv;                                       // knockback distance (px)
+    const mx = dx * push * a * scale, my = dy * push * a * scale, rot = (Math.random() - 0.5) * (8 + 14 * hv) * a * scale;
+    const dur = 300 + 320 * f + 260 * hv;
     try {
       el.animate([
         { transform: "translate(0px, 0px) rotate(0deg)" },
@@ -950,13 +1578,16 @@
   }
   function jumpTarget() { return behavior.name === "jump" ? behavior.target || null : null; }
 
-  function pickBehavior() {
-    const vw = viewW();
-    const e = S.energy;
-    const jumpTargets = S.interact ? platforms.filter((p) =>
+  // elements the ball could pounce onto from where it is now
+  function findJumpTargets() {
+    return S.interact ? platforms.filter((p) =>
       p.land && p.el !== onEl && p.right - p.left >= SIZE &&
       !spinsForever.has(p.el) && (spinningUntil.get(p.el) || 0) <= now &&
       Math.abs(p.top - (y + R)) > 30 && jumpPlan(p, (p.left + p.right) / 2)) : [];
+  }
+
+  function pickBehavior() {
+    const jumpTargets = findJumpTargets();
 
     const options = [
       ["idle", behavior.name === "idle" ? 0 : 0.3],
@@ -970,7 +1601,13 @@
     ];
     let total = options.reduce((s, o) => s + o[1], 0), r = Math.random() * total, name = "idle";
     for (const [n, w] of options) { if ((r -= w) <= 0) { name = n; break; } }
+    startBehavior(name, jumpTargets);
+  }
 
+  // starts one of the behaviours pickBehavior chooses from (also used by the playground bridge)
+  function startBehavior(name, jumpTargets) {
+    const vw = viewW();
+    const e = S.energy;
     switch (name) {
       case "idle":
         behavior = { name, until: now + rand(2, 5.5) / e, tvx: 0 };
@@ -1037,7 +1674,10 @@
     spinY = 85 * dir;
     golden.grid = 1; golden.reveal = 1; golden.travel = 0; golden.alpha = 1;
     insideEls.clear(); ignoreEls.clear();                       // so whatever sits at the eye counts as passed through too
+    chroma.t0 = now; chroma.beat = 0;                            // the colour cycle starts with the charge-up sound
+    golden.hues = [{ d: 0, hue: chroma.hue }];                   // colour of the burnt-in path, by distance
     spawnBurst(f.cx, f.cy, 2200, 0, 0);                          // launch flash
+    spawnLaunch(f.cx, f.cy, null, true);
     behavior = { name: "goldenSpiral", dir, start: now, d: 0, lastSq: -1, until: now + 1e9, tvx: 0 };
     playSfx("golden-ratio-charge-up");   // the ride along the spiral lasts exactly as long as this sound
   }
@@ -1059,19 +1699,30 @@
   });
   ballEl.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.id) return;
+    // every pointer position since the last event (Firefox batches fast moves into
+    // one event), each with its own time stamp, so a quick flick is measured properly
+    const evs = (e.getCoalescedEvents && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e];
+    const tNow = performance.now(), sh = (e.timeStamp || tNow) - tNow;
+    for (const ce of evs) {
+      const cx = ce.clientX + drag.ox, cy = ce.clientY + drag.oy;
+      drag.samples.push({ t: ((ce.timeStamp || tNow) - sh) / 1000, x: cx, y: cy });
+    }
     x = e.clientX + drag.ox;
     y = e.clientY + drag.oy;
     clampToView(false);
-    const t = performance.now() / 1000;
-    drag.samples.push({ t, x, y });
-    while (drag.samples.length > 2 && t - drag.samples[0].t > 0.1) drag.samples.shift();
+    const t = tNow / 1000;
+    while (drag.samples.length > 2 && t - drag.samples[0].t > 0.12) drag.samples.shift();
   });
   function endDrag(e) {
     if (!drag || e.pointerId !== drag.id) return;
     const t = performance.now() / 1000;
     const moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
-    const s = drag.samples, a = s[0], b = s[s.length - 1];
-    const dt = Math.max(b.t - a.t, 1 / 120);
+    const s = drag.samples, b = s[s.length - 1];
+    // the speed at the moment of letting go: only the last ~45 ms of the drag (a longer
+    // window averages in the slower start of the flick and makes every throw feel capped)
+    let a = s[0];
+    for (let i = s.length - 2; i >= 0; i--) { a = s[i]; if (b.t - s[i].t >= 0.045) break; }
+    const dt = Math.max(b.t - a.t, 1 / 240);
     const heldFor = t - drag.startT;
     const fromPocket = drag.fromPocket;
     drag = null;
@@ -1093,10 +1744,13 @@
     } else if (t - b.t > 0.08) {
       vx = 0; vy = 0;                      // held still, then let go: just drop
     } else {
-      vx = clamp((b.x - a.x) / dt, -MAX_THROW, MAX_THROW);
-      vy = clamp((b.y - a.y) / dt, -MAX_THROW, MAX_THROW);
-      const speed = Math.hypot(vx, vy);
-      if (speed > 600) playSfx("throw", 0.4 + 0.6 * clamp(speed / MAX_THROW, 0, 1));  // flung
+      vx = (b.x - a.x) / dt;
+      vy = (b.y - a.y) / dt;
+      const raw = Math.hypot(vx, vy), k = raw > MAX_THROW ? MAX_THROW / raw : 1;
+      vx *= k; vy *= k;
+      const speed = raw * k;
+      if (speed > 600) playSfx("throw", 0.4 + 0.6 * clamp(speed / 3200, 0, 1));  // flung
+      if (speed > HEAVY_SPEED) spawnLaunch(x, y, Math.atan2(vy, vx), false, 0.6 * heavyForce(speed));   // a real fastball tears off
     }
     behavior = { name: "airborne", until: now + 1e9, tvx: 0 };
   }
@@ -1217,7 +1871,7 @@
         vx = -dvx * restitution();
         kickSpin(dvx);
         playElementHit(Math.abs(dvx), "side");
-        impactSparks(x + (dvx > 0 ? R : -R), y, dvx, -Math.sign(dvx), 0);
+        impactSparks(x + (dvx > 0 ? R : -R), y, dvx, -Math.sign(dvx), 0, true);
         bump(p.el, speed, Math.sign(dvx), 0);
         nowInside.delete(p.el);
       } else if (speed > 900 && p.area <= big) {
@@ -1269,6 +1923,39 @@
       width: Math.max(1.2, RS * (0.04 + Math.random() * 0.05)),
       twist: Math.random() < 0.5 ? 1 : -1,
       yellow: Math.random() < (golden.active ? 0.8 : 0.35),
+      hueOff: rand(-0.25, 0.25),   // its place in the rainbow during the golden colour cycle
+    };
+  }
+
+  // Crescents: the thick, tapered moon-shaped arcs of the anime spin (see the
+  // reference art): bright white cores in a cyan glow, sweeping round the ball on
+  // tilted orbits a little outside it.
+  const crescents = [];
+  function newCrescent(t) {
+    return {
+      born: t,
+      life: 0.35 + Math.random() * 0.45,
+      tiltA: (Math.random() - 0.5) * 1.6,
+      tiltB: (Math.random() - 0.5) * 1.6,
+      rad: RS * (1.04 + Math.random() * 0.3),
+      start: Math.random() * Math.PI * 2,
+      span: Math.PI * (0.45 + Math.random() * 0.6),
+      thick: RS * (0.07 + Math.random() * 0.13),
+      speed: 1.1 + Math.random() * 0.8,
+      hueOff: rand(-0.3, 0.3),
+    };
+  }
+  // Surface streaks: faint white swirl lines on the ball's front, like motion blur
+  // on the spinning chrome.
+  const streaks = [];
+  function newStreak(t) {
+    return {
+      born: t,
+      life: 0.18 + Math.random() * 0.3,
+      lat: rand(-1.1, 1.1),
+      start: Math.random() * Math.PI * 2,
+      span: 0.7 + Math.random() * 1.2,
+      width: Math.max(1, RS * (0.015 + Math.random() * 0.03)),
     };
   }
 
@@ -1293,7 +1980,7 @@
 
     if (ringIntensity < 0.01) {
       if (ringsDirty) clearRings();
-      rings.length = 0;
+      rings.length = 0; crescents.length = 0; streaks.length = 0;
       return;
     }
     sizeRingCanvases();
@@ -1320,11 +2007,16 @@
       g.lineJoin = "round";
     }
 
+    // during the golden colour cycle everything here takes on the cycling colour
+    const cm = chroma.mix, ch = chroma.hue;
+    const tintC = (base, off, l) => cm > 0.004 ? mixRgb(base, hsl(ch + off, 1, l), cm) : base;
+
     // soft white aura behind the ball and a faint veil in front of it
     const ia = Math.min(I, 1);
-    const aura = ringCtx[0].createRadialGradient(cx, cy, RS * 0.8, cx, cy, RS * 1.7);
-    aura.addColorStop(0, `rgba(240,250,235,${0.45 * ia})`);
-    aura.addColorStop(1, "rgba(240,250,235,0)");
+    const auraC = tintC([240, 250, 235], 0, 0.62);
+    const aura = ringCtx[0].createRadialGradient(cx, cy, RS * 0.8, cx, cy, RS * (1.7 + 0.25 * cm));
+    aura.addColorStop(0, rgba(auraC, (0.45 + 0.15 * cm) * ia));
+    aura.addColorStop(1, rgba(auraC, 0));
     ringCtx[0].fillStyle = aura;
     ringCtx[0].fillRect(0, 0, RC, RC);
     const veil = ringCtx[1].createRadialGradient(cx, cy, RS * 0.2, cx, cy, RS * 1.05);
@@ -1356,8 +2048,8 @@
         const p = [0, 1, 2].map((j) => radial[j] * (r.rad + lc) + (n[j] * 0.6 + tang[j] * 0.5) * ls);
         pts.push([cx + p[0], cy - p[1], p[2], Math.sin(Math.PI * f)]);
       }
-      const glow = r.yellow ? "255,196,40" : "190,235,255";
-      const core = r.yellow ? "255,232,90" : "255,255,255";
+      const glow = tintC(r.yellow ? [255, 196, 40] : [190, 235, 255], r.hueOff, 0.6).join(",");
+      const core = tintC(r.yellow ? [255, 232, 90] : [255, 255, 255], r.hueOff, 0.86).join(",");
       // glow pass, then bright core pass
       for (const pass of [0, 1]) {
         for (let i = 0; i < STEPS; i++) {
@@ -1379,16 +2071,122 @@
         }
       }
     }
+    drawCrescents(t, I, u0, v0, cx, cy, tintC);
+    drawSurfaceStreaks(t, I, u0, v0, cx, cy);
+  }
+
+  function drawCrescents(t, I, u0, v0, cx, cy, tintC) {
+    for (let i = crescents.length - 1; i >= 0; i--) if (t - crescents[i].born > crescents[i].life) crescents.splice(i, 1);
+    const want = Math.round(1 + 2.5 * Math.min(I, 1.2));
+    while (crescents.length < want) {
+      const c = newCrescent(t);
+      c.born -= Math.random() * c.life * 0.4;
+      crescents.push(c);
+    }
+    const N = 40;
+    for (const c of crescents) {
+      const life = clamp((t - c.born) / c.life, 0, 1);
+      const env = Math.sin(Math.PI * life) * Math.min(I, 1.2);
+      if (env <= 0.02) continue;
+      const n = norm3([ringAxis[0] + c.tiltA * u0[0] + c.tiltB * v0[0], ringAxis[1] + c.tiltA * u0[1] + c.tiltB * v0[1], ringAxis[2] + c.tiltA * u0[2] + c.tiltB * v0[2]]);
+      const rf = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+      const u = norm3(cross(n, rf)), v = cross(n, u);
+      // centre line in screen space (x, y, z)
+      const s0 = c.start + ringPhase * c.speed;
+      const P = [];
+      for (let i = 0; i <= N; i++) {
+        const s = s0 + c.span * (i / N), cs = Math.cos(s), sn = Math.sin(s);
+        P.push([cx + (cs * u[0] + sn * v[0]) * c.rad, cy - (cs * u[1] + sn * v[1]) * c.rad, cs * u[2] + sn * v[2]]);
+      }
+      // the crescent's edges: offset along the curve's screen normal, away from the ball;
+      // thick in the middle, sharp at both tips, and swept forward a little (a leading bulge)
+      const outer = [], inner = [];
+      for (let i = 0; i <= N; i++) {
+        const a = P[Math.max(0, i - 1)], b = P[Math.min(N, i + 1)];
+        let nx = -(b[1] - a[1]), ny = b[0] - a[0];
+        const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+        if (nx * (P[i][0] - cx) + ny * (P[i][1] - cy) < 0) { nx = -nx; ny = -ny; }
+        const f = i / N, wdt = c.thick * Math.pow(Math.sin(Math.PI * Math.pow(f, 0.8)), 0.9);
+        outer.push([P[i][0] + nx * wdt, P[i][1] + ny * wdt]);
+        inner.push([P[i][0] - nx * wdt * 0.15, P[i][1] - ny * wdt * 0.15]);
+      }
+      const glow = tintC([90, 210, 255], c.hueOff, 0.58), core = tintC([250, 254, 255], c.hueOff, 0.9);
+      // split into runs in front of / behind the ball
+      let i0 = 0;
+      while (i0 < N) {
+        const front = P[i0][2] + P[i0 + 1][2] >= 0;
+        let i1 = i0 + 1;
+        while (i1 < N && (P[i1][2] + P[i1 + 1][2] >= 0) === front) i1++;
+        const g = ringCtx[front ? 1 : 0];
+        g.beginPath();
+        for (let i = i0; i <= i1; i++) g.lineTo(outer[i][0], outer[i][1]);
+        for (let i = i1; i >= i0; i--) g.lineTo(inner[i][0], inner[i][1]);
+        g.closePath();
+        g.strokeStyle = rgba(glow, 0.35 * env);
+        g.lineWidth = c.thick * 1.1;
+        g.stroke();
+        g.fillStyle = rgba(glow, 0.5 * env);
+        g.fill();
+        g.lineWidth = c.thick * 0.25;
+        g.strokeStyle = rgba(core, 0.8 * env);
+        g.stroke();
+        g.fillStyle = rgba(core, 0.85 * env);
+        g.fill();
+        i0 = i1;
+      }
+    }
+  }
+
+  function drawSurfaceStreaks(t, I, u0, v0, cx, cy) {
+    for (let i = streaks.length - 1; i >= 0; i--) if (t - streaks[i].born > streaks[i].life) streaks.splice(i, 1);
+    const want = Math.round(3 + 5 * Math.min(I, 1.2));
+    while (streaks.length < want) {
+      const s = newStreak(t);
+      s.born -= Math.random() * s.life * 0.5;
+      streaks.push(s);
+    }
+    const g = ringCtx[1], N = 18, rr = RS * 0.97, ax = ringAxis;
+    for (const st of streaks) {
+      const life = clamp((t - st.born) / st.life, 0, 1);
+      const env = Math.sin(Math.PI * life) * Math.min(I, 1);
+      if (env <= 0.02) continue;
+      const cl = Math.cos(st.lat), sl = Math.sin(st.lat), s0 = st.start + ringPhase * 1.6;
+      let prev = null;
+      for (let i = 0; i <= N; i++) {
+        const f = i / N, s = s0 + st.span * f, cs = Math.cos(s), sn = Math.sin(s);
+        const p = [0, 1, 2].map((j) => ((cs * u0[j] + sn * v0[j]) * cl + ax[j] * sl) * rr);
+        const pt = [cx + p[0], cy - p[1], p[2] / rr];
+        if (prev && prev[2] > 0 && pt[2] > 0) {
+          // fades out toward the rim, where the sphere turns away
+          const a = env * Math.sin(Math.PI * f) * Math.min(1, pt[2] * 2.5) * 0.4;
+          if (a > 0.02) {
+            g.beginPath(); g.moveTo(prev[0], prev[1]); g.lineTo(pt[0], pt[1]);
+            g.strokeStyle = `rgba(255,255,255,${a.toFixed(3)})`;
+            g.lineWidth = st.width;
+            g.stroke();
+          }
+        }
+        prev = pt;
+      }
+    }
   }
 
   // ---------- main loop ----------
   let last = performance.now();
   let rafId = 0;
+  // the playground can slow time down or pause it: `now` then runs behind the real clock
+  let clockLag = 0;
   function frame(ts) {
     rafId = requestAnimationFrame(frame);
-    const dt = Math.min(Math.max((ts - last) / 1000, 0), 1 / 20);
+    const realDt = Math.max((ts - last) / 1000, 0);
     last = ts;
-    now = ts / 1000;
+    let scale = dbg.paused ? 0 : dbg.timeScale;
+    if (dbg.paused && dbg.steps > 0) { dbg.steps--; scale = (1 / 60) / Math.max(realDt, 1e-3); }
+    const dt = Math.min(realDt * scale, 1 / 20);
+    clockLag += realDt - dt;
+    now = ts / 1000 - clockLag;
+    if (dbg.on) dbg.tick(realDt);
+    if (scale === 0) return;
     if (S.interact && now - lastScan > 0.8) scanPlatforms();
 
     const px = x, py = y;
@@ -1461,9 +2259,15 @@
         // light up each square as the ball sweeps through it
         const sq = f.pts[pt.i].sq;
         if (sq !== b.lastSq) { b.lastSq = sq; f.squares[sq].flash = now; }
-        // shed a few golden sparks
-        if (Math.random() < 0.7) {
-          fx.push({ type: "spark", x, y, vx: rand(-170, 170) - fvx * 0.06, vy: rand(-170, 170) - fvy * 0.06, t0: now, life: rand(0.25, 0.5), len: rand(0.15, 0.35) * R, w: rand(1, 2) });
+        // remember the colour of each stretch of the path it burns in
+        const hs = golden.hues || (golden.hues = []);
+        if (!hs.length || b.d - hs[hs.length - 1].d > 2) hs.push({ d: b.d, hue: chroma.hue });
+        // shed a few sparks in the cycling colour (more as it speeds up)
+        const shed = 0.7 + 1.8 * u * u * Math.min(1, S.effect);
+        for (let n = shed; n > 0; n--) {
+          if (n < 1 && Math.random() > n) break;
+          const hue = chromaHue(), c = hue !== null ? hueCols(hue + rand(-0.08, 0.08)) : SPARK_GOLD;
+          pushFx({ type: "spark", x, y, vx: rand(-170, 170) - fvx * 0.06, vy: rand(-170, 170) - fvy * 0.06, t0: now, life: rand(0.25, 0.5), len: rand(0.15, 0.35) * R, w: rand(1, 2), c1: c[0], c2: c[1] });
         }
         clampToView(false);
         passHits(Math.max(1200, Math.hypot(fvx, fvy)), fvx, fvy, dt);
@@ -1475,6 +2279,7 @@
           const out = rand(3400, 4200);
           vx = Math.cos(a) * out; vy = Math.sin(a) * out;
           spawnBurst(x, y, 2600, -Math.cos(a), -Math.sin(a));
+          spawnLaunch(x, y, a, true);
           playSfx("golden-ratio-fling");
           golden.flung = true;                                // from here on hits spin things, but not forever
           fadeGolden(0.5);                                    // the lit spiral lingers, then fades
@@ -1497,6 +2302,7 @@
       x = b.x0 + rand(-shake, shake);
       y = b.y0 - b.lift * Math.pow(p, 1.6) + rand(-shake, shake) * 0.5;
       clampToView(false);
+      chargeVfx(p, dt);
       if (p >= 1) {
         // fire off in a completely random direction, very hard
         x = b.x0;
@@ -1504,6 +2310,7 @@
         vx = Math.cos(a) * sp;
         vy = Math.sin(a) * sp;
         behavior = { name: "shoot", until: now + 0.9, tvx: 0 };
+        spawnLaunch(x, y, a, false);
         chargeSfx = false;                 // spin-up sound ends here on its own
         playSfx("fling");
       }
@@ -1511,68 +2318,75 @@
       // hit stop: hold still for a moment after a very hard hit
     } else {
       // free flight / resting
-      const prevBottom = y + R;
-      const gScale = behavior.name === "shoot" && now < behavior.until ? 0.12 : 1;
-      if (behavior.name === "shoot" && now >= behavior.until) behavior = { name: "airborne", until: now + 1e9, tvx: 0 };
-      if (!grounded) vy += GRAVITY * gScale * dt;
-      x += vx * dt;
-      y += vy * dt;
+      // fast throws move in sub-steps (at most ~0.6 R each), so the ball can't skip
+      // through an element or past a bounce in one frame; a hard hit (hit stop) ends the frame
+      const nSub = grounded ? 1 : clamp(Math.ceil(Math.hypot(vx, vy) * dt / (R * 0.6)), 1, 12);
+      const sdt = dt / nSub;
+      for (let sub = 0; sub < nSub && now >= hitStopUntil; sub++) {
+        const prevBottom = y + R;
+        const gScale = behavior.name === "shoot" && now < behavior.until ? 0.12 : 1;
+        if (behavior.name === "shoot" && now >= behavior.until) behavior = { name: "airborne", until: now + 1e9, tvx: 0 };
+        if (!grounded) vy += GRAVITY * gScale * sdt;
+        x += vx * sdt;
+        y += vy * sdt;
 
-      if (grounded && onEl) {
-        // ride the element (follows it when the page scrolls)
-        const rc = onEl.isConnected ? onEl.getBoundingClientRect() : null;
-        const off = rc && (x < rc.left - FOOT || x > rc.right + FOOT);
-        // rolled past the edge: hop onto a neighbour at about the same height if the gap is narrower than the ball
-        const next = off && S.interact ? platforms.find((p) => p.land && p.el !== onEl &&
-          Math.abs(p.top - rc.top) <= R * 0.25 && x >= p.left - FOOT && x <= p.right + FOOT) : null;
-        if (next) { onEl = next.el; y = next.top - R; }
-        else if (!rc || rc.width === 0 || off || rc.top - SIZE < 0) {
-          grounded = false; onEl = null;           // rolled off the edge or it went away
-        } else if (rc.top - R > floorY()) {
-          onEl = null; y = floorY();               // scrolled below the floor
-        } else {
-          y = rc.top - R;
+        if (grounded && onEl) {
+          // ride the element (follows it when the page scrolls)
+          const rc = onEl.isConnected ? onEl.getBoundingClientRect() : null;
+          const off = rc && (x < rc.left - FOOT || x > rc.right + FOOT);
+          // rolled past the edge: hop onto a neighbour at about the same height if the gap is narrower than the ball
+          const next = off && S.interact ? platforms.find((p) => p.land && p.el !== onEl &&
+            Math.abs(p.top - rc.top) <= R * 0.25 && x >= p.left - FOOT && x <= p.right + FOOT) : null;
+          if (next) { onEl = next.el; y = next.top - R; }
+          else if (!rc || rc.width === 0 || off || rc.top - SIZE < 0) {
+            grounded = false; onEl = null;           // rolled off the edge or it went away
+          } else if (rc.top - R > floorY()) {
+            onEl = null; y = floorY();               // scrolled below the floor
+          } else {
+            y = rc.top - R;
+          }
         }
+
+        // landing on page elements (one-way platforms: only from above)
+        const jt = jumpTarget();
+        if (jt && !grounded && vy > 0) {
+          // pouncing: only its chosen element counts, and it lands softly without bouncing
+          const rc = jt.isConnected ? jt.getBoundingClientRect() : null;
+          if (rc && rc.width > 0 && x >= rc.left - FOOT && x <= rc.right + FOOT && prevBottom <= rc.top + 2 && y + R >= rc.top) {
+            y = rc.top - R; vx *= 0.3; onEl = jt; land();
+          }
+        } else if (S.interact && !grounded && vy > 0 && !ghosting()) {
+          let best = null;
+          for (const p of platforms) {
+            if (!p.land || ignoreEls.has(p.el) || x < p.left - FOOT || x > p.right + FOOT) continue;   // ball footprint, not just its centre
+            if (prevBottom <= p.top + 2 && y + R >= p.top && (!best || p.top < best.top)) best = p;
+          }
+          if (best) {
+            y = best.top - R;
+            if (vy > 420) bump(best.el, vy, 0, 1);
+            if (vy > 140) { playElementHit(vy, "top"); impactSparks(x, best.top, vy, 0, -1, true); spawnDust(x, best.top, vy); kickSpin(vy); vy = -vy * restitution(); }
+            else { onEl = best.el; land(); }
+          }
+        }
+
+        // window floor
+        const fy = floorY();
+        if (!onEl) {
+          if (y >= fy) {
+            y = fy;
+            if (golden.active && vy > 400) spawnBurst(x, fy + R, vy, 0, -1);
+            impactSparks(x, fy + R, vy, 0, -1);
+            spawnDust(x, fy + R, vy);
+            if (vy > 140) { playWallHit(vy); kickSpin(vy); vy = -vy * restitution(); grounded = false; }
+            else if (!grounded) land();
+          } else if (grounded && y < fy - 0.5) {
+            grounded = false;
+          }
+        }
+        clampToView(true);
+
+        passHits(Math.hypot(vx, vy), vx, vy, sdt, true);
       }
-
-      // landing on page elements (one-way platforms: only from above)
-      const jt = jumpTarget();
-      if (jt && !grounded && vy > 0) {
-        // pouncing: only its chosen element counts, and it lands softly without bouncing
-        const rc = jt.isConnected ? jt.getBoundingClientRect() : null;
-        if (rc && rc.width > 0 && x >= rc.left - FOOT && x <= rc.right + FOOT && prevBottom <= rc.top + 2 && y + R >= rc.top) {
-          y = rc.top - R; vx *= 0.3; onEl = jt; land();
-        }
-      } else if (S.interact && !grounded && vy > 0 && !ghosting()) {
-        let best = null;
-        for (const p of platforms) {
-          if (!p.land || ignoreEls.has(p.el) || x < p.left - FOOT || x > p.right + FOOT) continue;   // ball footprint, not just its centre
-          if (prevBottom <= p.top + 2 && y + R >= p.top && (!best || p.top < best.top)) best = p;
-        }
-        if (best) {
-          y = best.top - R;
-          if (vy > 420) bump(best.el, vy, 0, 1);
-          if (vy > 140) { playElementHit(vy, "top"); impactSparks(x, best.top, vy, 0, -1); kickSpin(vy); vy = -vy * restitution(); }
-          else { onEl = best.el; land(); }
-        }
-      }
-
-      // window floor
-      const fy = floorY();
-      if (!onEl) {
-        if (y >= fy) {
-          y = fy;
-          if (golden.active && vy > 400) spawnBurst(x, fy + R, vy, 0, -1);
-          impactSparks(x, fy + R, vy, 0, -1);
-          if (vy > 140) { playWallHit(vy); kickSpin(vy); vy = -vy * restitution(); grounded = false; }
-          else if (!grounded) land();
-        } else if (grounded && y < fy - 0.5) {
-          grounded = false;
-        }
-      }
-      clampToView(true);
-
-      passHits(Math.hypot(vx, vy), vx, vy, dt, true);
 
       // ground behaviour
       if (grounded) {
@@ -1654,6 +2468,13 @@
       }
     }
     fallbackAngle += (rollX / R + spinY * 0.3 + extraW[1] * 0.3) * dt;
+    updateChroma(dt);
+    drawTrail(mvx, mvy);
+    // now and then a glint twinkles on the chrome while it sits still
+    if (S.effect > 0 && pocketState === "out" && !drag && grounded && Math.abs(mvx) < 30 && wMag < 3 && now > nextGlint) {
+      if (nextGlint > 0) pushFx({ type: "glint", follow: true, t0: now, life: 0.55, ox: rand(-0.5, -0.32), oy: rand(-0.52, -0.36), rot: rand(-0.3, 0.3) });
+      nextGlint = now + rand(2.5, 7);
+    }
     drawRings(now, dt, wx, wy, wz);
     drawGolden();
     drawVfx(dt);
@@ -1700,6 +2521,9 @@
     golden.fig = null; golden.fadeAt = 0; golden.alpha = 0;
     if (goldDirty) clearGoldenCanvas();
     fx.length = 0;
+    clearTrail();
+    chroma.mix = 0; chroma.rate = 0; chroma.hue = GOLD_HUE;
+    if (tintSet && renderer) { renderer.setTint([0, 0, 0], [0, 0, 0], [0, 0, 0], 0, 0); tintSet = false; }
   }
 
   window.addEventListener("resize", () => { layoutPocket(); clampToView(false); scanPlatforms(); });
@@ -1733,6 +2557,160 @@
     if (S.effect === 0 && ringsDirty) clearRings();
     (S.enabled && !siteDisabled() && !fullscreenHidden()) ? show() : hide();
   }
+
+  // ---------- playground bridge ----------
+  // playground/index.html drives the pet through window.postMessage: it can force any
+  // behaviour, throw or move the ball, play sounds, change settings for this tab only,
+  // and slow time down. Only a page served from this computer (localhost) that opts in with
+  // <meta name="steel-ball-playground"> gets it, so ordinary sites can't steer the pet or
+  // read anything from it. It never exposes the site lists or other stored settings.
+  (() => {
+    const local = location.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    if (!local || !document.querySelector('meta[name="steel-ball-playground"]')) return;
+    dbg.on = true;
+    dbg.ignore = document.querySelector("[data-steelball-ignore]");
+    const BEHAVIORS = ["idle", "roll", "spin", "hop", "chase", "jump", "charge", "golden"];
+    const SOUNDS = ["power-shot-start", "power-shot-spin", "golden-ratio-start", "golden-ratio-charge-up", "golden-ratio-fling",
+      "wall-hit", "element-hit-top", "element-hit-side", "element-hit-spin", "throw", "fling"];
+    const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+    const post = (data) => window.postMessage(data, location.origin);
+    const reply = (data) => post({ steelball: "reply", ...data });
+    // the settings the playground may read and change, with their allowed values
+    const TUNABLE = {
+      size: [12, 120], energy: [0.25, 3], bounce: [0, 0.95], effect: [0, 2], shotFreq: [0, 5],
+      goldenFreq: [0, 10], spinLength: [0.5, 30], soundVolume: [0, 1],
+      enabled: "boolean", interact: "boolean", spinImages: "boolean", hideFullscreen: "boolean",
+      pocketSide: ["right", "left"],
+    };
+    const tunables = () => Object.fromEntries(Object.keys(TUNABLE).map((k) => [k, S[k]]));
+
+    // take the ball out of the pocket (or back from a return flight) and set it on the floor
+    function takeOut() {
+      if (pocketState === "out") return;
+      ret = null; pocketState = "out";
+      x = clamp(viewW() * 0.5, R, viewW() - R); y = floorY();
+      vx = vy = 0; grounded = true; onEl = null;
+      behavior = { name: "idle", until: now + 1e9, tvx: 0 };
+      setFlap(true, 500);
+    }
+    function interrupt() {
+      if (drag) { drag = null; ballEl.classList.remove("dragging"); }
+      if (golden.active) endGolden();
+      hitStopUntil = 0;
+    }
+
+    const commands = {
+      hello() {},
+      release() { if (pocketState === "stored") release(); },
+      recall() { recall(); },
+      store() { interrupt(); store(); },
+      behavior({ name }) {
+        if (!BEHAVIORS.includes(name)) return `unknown behaviour "${name}"`;
+        interrupt(); takeOut();
+        if (name === "jump") {
+          if (!grounded) return "jump needs the ball resting on something";
+          const t = findJumpTargets();
+          if (!t.length) return "nothing in reach to jump onto";
+          startBehavior("jump", t);
+        } else if (["roll", "spin", "chase", "idle"].includes(name) && !grounded) {
+          return `${name} needs the ball resting on something`;
+        } else {
+          startBehavior(name, []);
+        }
+      },
+      throw({ vx: tx, vy: ty }) {
+        interrupt(); takeOut();
+        vx = clamp(num(tx), -MAX_THROW, MAX_THROW); vy = clamp(num(ty), -MAX_THROW, MAX_THROW);
+        grounded = false; onEl = null;
+        const sp = Math.hypot(vx, vy);
+        if (sp > 600) playSfx("throw", 0.4 + 0.6 * clamp(sp / 3200, 0, 1));
+        if (sp > HEAVY_SPEED) spawnLaunch(x, y, Math.atan2(vy, vx), false, 0.6 * heavyForce(sp));
+        behavior = { name: "airborne", until: now + 1e9, tvx: 0 };
+      },
+      place({ x: px, y: py }) {
+        interrupt(); takeOut();
+        x = clamp(num(px, x), R, viewW() - R); y = clamp(num(py, y), R, floorY());
+        vx = vy = 0; grounded = false; onEl = null;
+        behavior = { name: "airborne", until: now + 1e9, tvx: 0 };
+      },
+      poke() {
+        interrupt(); takeOut();
+        vy = -520; vx = rand(-60, 60); spinY = (Math.random() < 0.5 ? -1 : 1) * 30;
+        grounded = false; onEl = null;
+        behavior = { name: "airborne", until: now + 1e9, tvx: 0 };
+      },
+      spin({ amount }) { spinY += num(amount, 40); },
+      stop() {
+        interrupt();
+        if (pocketState !== "out") return;
+        vx = vy = 0; spinY = 0;
+        behavior = { name: "idle", until: now + 1e9, tvx: 0 };
+      },
+      impact({ speed }) { heavyImpact(x, y + R, num(speed, 6000), 0, -1, false); },
+      sfx({ name }) {
+        if (!SOUNDS.includes(name)) return `unknown sound "${name}"`;
+        playSfx(name, 1);
+      },
+      stopSounds() { stopChargeSfx(); stopRollSfx(false); for (const n of SOUNDS) stopSfx(n); },
+      set({ key, value }) {
+        const rule = TUNABLE[key];
+        if (!Object.hasOwn(TUNABLE, key)) return `unknown setting "${key}"`;
+        if (rule === "boolean") S[key] = !!value;
+        else if (typeof rule[0] === "number") {
+          if (!Number.isFinite(Number(value))) return `${key} needs a number`;
+          S[key] = clamp(Number(value), rule[0], rule[1]);
+        } else if (rule.includes(value)) S[key] = value;
+        else return `${key} must be one of ${rule.join(", ")}`;
+        applySettings();
+      },
+      resetSettings() {
+        return browser.storage.local.get(DEFAULTS).then((stored) => { S = { ...DEFAULTS, ...stored }; applySettings(); });
+      },
+      rescan() { scanPlatforms(); },
+      clearFx() { fx.length = 0; clearTrail(); },
+      time({ scale, paused }) {
+        if (scale !== undefined) dbg.timeScale = clamp(num(scale, 1), 0.05, 2);
+        if (paused !== undefined) dbg.paused = !!paused;
+      },
+      step({ frames }) { dbg.steps += clamp(Math.round(num(frames, 1)), 1, 120); },
+    };
+
+    window.addEventListener("message", (e) => {
+      if (e.source !== window || !e.data || e.data.steelball !== "cmd") return;
+      const cmd = String(e.data.cmd), id = e.data.id, run = Object.hasOwn(commands, cmd) ? commands[cmd] : null;
+      let args = {};
+      try { args = JSON.parse(JSON.stringify(e.data.args || {})); } catch (_) {}
+      if (!run) { reply({ id, cmd, error: `unknown command "${cmd}"` }); return; }
+      Promise.resolve()
+        .then(() => run(args))
+        .then((err) => reply(err ? { id, cmd, error: String(err) } : { id, cmd, ok: true }),
+              (err) => reply({ id, cmd, error: String(err && err.message || err) }));
+    });
+
+    // report the pet's state to the page about ten times a second
+    let acc = 0, frames = 0, fpsAcc = 0, fps = 0;
+    dbg.tick = (realDt) => {
+      frames++; fpsAcc += realDt; acc += realDt;
+      if (fpsAcc >= 0.5) { fps = frames / fpsAcc; frames = 0; fpsAcc = 0; }
+      if (acc < 0.1) return;
+      acc = 0;
+      const el = onEl && onEl.isConnected ? onEl : null;
+      post({
+        steelball: "state",
+        pocket: pocketState, behavior: behavior.name, grounded, held: !!drag,
+        x, y, vx, vy, spinY, size: R,
+        onEl: el ? el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") : null,
+        golden: golden.active ? (golden.flung ? "flung" : "active") : null,
+        renderer: renderer ? "3d" : useFallback ? "2d" : "loading",
+        visible: attached, platforms: platforms.length, fx: fx.length,
+        fps, timeScale: dbg.timeScale, paused: dbg.paused,
+        settings: tunables(),
+      });
+    };
+    // tick only runs inside frame(), so report from here while the pet is hidden
+    setInterval(() => { if (!attached) dbg.tick(0.1); }, 250);
+    reply({ cmd: "ready", ok: true });
+  })();
 
   applySize(R);
   browser.storage.local.get(DEFAULTS).then((stored) => { S = { ...DEFAULTS, ...stored }; applySettings(); });

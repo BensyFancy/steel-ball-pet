@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- opts this page in to the pet's playground bridge (src/content/pet.js, "playground bridge") -->
+  <meta name="steel-ball-playground">
+  <title>Steel Ball Pet – Playground</title>
+  <link rel="stylesheet" href="playground.css">
+</head>
+<body>
+  <!-- ===== control panel (the ball ignores it) ===== -->
+  <aside id="panel" data-steelball-ignore>
+    <header class="panel-head">
+      <div>
+        <strong>Steel Ball Playground</strong>
+        <span id="conn" class="conn off" title="Connection to the extension">not connected</span>
+      </div>
+      <button id="collapse" class="icon" title="Hide panel (H)">⟨</button>
+    </header>
+
+    <div id="notConnected" class="notice">
+      The extension isn't talking to this page yet. Start it with
+      <code>npm run playground</code>. The page has to come from <code>localhost</code>:
+      Firefox doesn't run the extension on <code>file:</code> pages.
+    </div>
+
+    <section>
+      <h2>State</h2>
+      <dl id="state" class="state">
+        <dt>pocket</dt><dd data-k="pocket">–</dd>
+        <dt>behaviour</dt><dd data-k="behavior">–</dd>
+        <dt>grounded</dt><dd data-k="grounded">–</dd>
+        <dt>on</dt><dd data-k="onEl">–</dd>
+        <dt>golden</dt><dd data-k="golden">–</dd>
+        <dt>position</dt><dd data-k="pos">–</dd>
+        <dt>velocity</dt><dd data-k="vel">–</dd>
+        <dt>spin</dt><dd data-k="spinY">–</dd>
+        <dt>renderer</dt><dd data-k="renderer">–</dd>
+        <dt>fps</dt><dd data-k="fps">–</dd>
+        <dt>platforms</dt><dd data-k="platforms">–</dd>
+        <dt>particles</dt><dd data-k="fx">–</dd>
+      </dl>
+    </section>
+
+    <section>
+      <h2>Pocket</h2>
+      <div class="btns">
+        <button data-cmd="release" title="R">Release</button>
+        <button data-cmd="recall" title="C">Recall</button>
+        <button data-cmd="store">Store</button>
+        <button data-cmd="poke" title="O">Poke</button>
+        <button data-cmd="stop" title="S">Stop</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Behaviours</h2>
+      <div class="btns">
+        <button data-behavior="idle" title="1">Idle</button>
+        <button data-behavior="roll" title="2">Roll</button>
+        <button data-behavior="spin" title="3">Spin</button>
+        <button data-behavior="hop" title="4">Hop</button>
+        <button data-behavior="chase" title="5">Chase</button>
+        <button data-behavior="jump" title="6">Jump</button>
+        <button data-behavior="charge" class="hot" title="7">Power shot</button>
+        <button data-behavior="golden" class="gold" title="8">Golden spin</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Throw</h2>
+      <div class="throw">
+        <div class="pad">
+          <button data-dir="-1,-1">↖</button><button data-dir="0,-1">↑</button><button data-dir="1,-1">↗</button>
+          <button data-dir="-1,0">←</button><button id="placeMode" title="Click the page to drop the ball there (D)">◎</button><button data-dir="1,0">→</button>
+          <button data-dir="-1,1">↙</button><button data-dir="0,1">↓</button><button data-dir="1,1">↘</button>
+        </div>
+        <div class="col">
+          <label>Speed <output id="speedOut"></output>
+            <input id="speed" type="range" min="200" max="9000" step="100" value="2400">
+          </label>
+          <div class="btns">
+            <button data-preset="soft">Soft</button>
+            <button data-preset="hard">Hard</button>
+            <button data-preset="max">Max</button>
+          </div>
+          <label class="check"><input id="dragThrow" type="checkbox" checked> Drag on the page to throw</label>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Effects</h2>
+      <label>Heavy impact <output id="impactOut"></output>
+        <input id="impact" type="range" min="2300" max="6000" step="100" value="6000">
+      </label>
+      <div class="btns">
+        <button id="impactBtn" title="I">Impact at ball</button>
+        <button data-cmd="spin" data-args='{"amount":60}'>Spin up</button>
+        <button data-cmd="clearFx">Clear effects</button>
+        <button data-cmd="rescan">Rescan page</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Time</h2>
+      <label>Speed <output id="timeOut"></output>
+        <input id="timeScale" type="range" min="0.05" max="2" step="0.05" value="1">
+      </label>
+      <div class="btns">
+        <button id="pauseBtn" title="Space">Pause</button>
+        <button id="stepBtn" title=". (while paused)">Step frame</button>
+        <button data-time="0.1">0.1×</button>
+        <button data-time="0.25">¼×</button>
+        <button data-time="1">1×</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Sounds</h2>
+      <div class="btns small" id="sounds"></div>
+      <div class="btns"><button data-cmd="stopSounds">Stop all sounds</button></div>
+    </section>
+
+    <section>
+      <h2>Settings <small>(this tab only)</small></h2>
+      <div id="settings" class="settings"></div>
+      <div class="btns"><button data-cmd="resetSettings">Back to saved settings</button></div>
+    </section>
+
+    <section>
+      <h2>Page</h2>
+      <div class="btns">
+        <button id="toggleBlock">Toggle block</button>
+        <button id="moveBlock">Move platform</button>
+        <button id="addImages">Add images</button>
+        <button id="fullscreen">Fullscreen box</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Log</h2>
+      <ol id="log" class="log"></ol>
+    </section>
+
+    <section class="keys">
+      <h2>Keys</h2>
+      <p><kbd>R</kbd> release · <kbd>C</kbd> recall · <kbd>1</kbd>–<kbd>8</kbd> behaviours ·
+         <kbd>O</kbd> poke · <kbd>S</kbd> stop · <kbd>I</kbd> impact · <kbd>D</kbd> drop mode ·
+         <kbd>Space</kbd> pause · <kbd>.</kbd> step · <kbd>H</kbd> panel</p>
+    </section>
+  </aside>
+  <button id="expand" class="icon" title="Show panel (H)" hidden>⟩</button>
+
+  <!-- ===== test arena: a page full of things to land on, bump and spin ===== -->
+  <main id="arena">
+    <header class="site-head">
+      <h1>The Arena</h1>
+      <nav>
+        <a href="#platforms">Platforms</a>
+        <a href="#images">Images</a>
+        <a href="#text">Text</a>
+        <a href="#forms">Forms</a>
+        <a href="#moving">Moving</a>
+        <a href="#scroll">Scroll</a>
+      </nav>
+    </header>
+
+    <section id="platforms" class="block">
+      <h2>Stairs and gaps</h2>
+      <div class="stairs">
+        <div class="step" style="--h: 60px">60</div>
+        <div class="step" style="--h: 120px">120</div>
+        <div class="step" style="--h: 180px">180</div>
+        <div class="step" style="--h: 240px">240</div>
+        <div class="step" style="--h: 160px">160</div>
+        <div class="step narrow" style="--h: 100px">gap →</div>
+        <div class="step narrow" style="--h: 100px">← gap</div>
+      </div>
+      <div class="shelves">
+        <div class="shelf">Wide shelf</div>
+        <div class="shelf short">Short</div>
+        <div class="shelf tiny">·</div>
+      </div>
+    </section>
+
+    <section id="images" class="block">
+      <h2>Things to spin</h2>
+      <div class="gallery" id="gallery">
+        <img src="../assets/icons/icon.svg" alt="Icon" width="96" height="96">
+        <img src="../assets/images/real5-stamp.png" alt="Stamp" width="110">
+        <svg width="90" height="90" viewBox="0 0 90 90" role="img" aria-label="Star"><polygon points="45,4 56,33 87,33 62,52 71,84 45,65 19,84 28,52 3,33 34,33" fill="#f0b429"/></svg>
+        <svg width="90" height="90" viewBox="0 0 90 90" role="img" aria-label="Ring"><circle cx="45" cy="45" r="36" fill="none" stroke="#3d8bfd" stroke-width="12"/></svg>
+        <canvas id="canvasArt" width="120" height="90"></canvas>
+        <img src="../assets/icons/icon.svg" alt="Small icon" width="24" height="24">
+      </div>
+    </section>
+
+    <section id="text" class="block two">
+      <article>
+        <h2>Plain text</h2>
+        <p>Paragraphs, headings and list items are landable when they have their own text.
+           The ball should sit on top of this paragraph and roll along it.</p>
+        <blockquote>“A blockquote with a left border, a classic landing spot.”</blockquote>
+        <ul>
+          <li>First list item</li>
+          <li>Second, a bit longer list item</li>
+          <li>Third</li>
+        </ul>
+        <p>Inline: <a href="#text">a link</a>, <strong>bold</strong>, <em>italic</em>, <span class="pill">a pill</span>.</p>
+      </article>
+      <article>
+        <h2>Table and code</h2>
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td>size</td><td>30</td></tr>
+            <tr><td>bounce</td><td>0.75</td></tr>
+            <tr><td>energy</td><td>1</td></tr>
+          </tbody>
+        </table>
+        <pre>function roll() {
+  return "steel ball";
+}</pre>
+      </article>
+    </section>
+
+    <section id="forms" class="block">
+      <h2>Form controls</h2>
+      <form class="form" onsubmit="return false">
+        <input type="text" placeholder="Text input">
+        <select><option>Select</option><option>Another</option></select>
+        <button type="button">Button</button>
+        <button type="button" class="primary">Primary</button>
+        <textarea rows="3" placeholder="Textarea"></textarea>
+      </form>
+    </section>
+
+    <section id="moving" class="block">
+      <h2>Moving and vanishing</h2>
+      <div class="track">
+        <div id="slider" class="mover">Moving platform</div>
+      </div>
+      <div class="vanish">
+        <div id="vanisher" class="shelf">Toggle me (panel → Page)</div>
+      </div>
+      <div id="fsBox" class="fsbox">
+        Fullscreen box: with “hide in fullscreen” on, the pet should disappear while this is fullscreen.
+        <button type="button" id="fsExit">Exit fullscreen</button>
+      </div>
+      <iframe title="Frame" srcdoc="<body style='font:14px system-ui;margin:12px;background:#eef3f8'>An iframe. The pet only runs in the top window.</body>"></iframe>
+    </section>
+
+    <section id="scroll" class="block tall">
+      <h2>Scroll</h2>
+      <p>Land the ball on one of these and scroll: it should ride along.</p>
+      <div class="ladder">
+        <div class="shelf">Rung 1</div><div class="shelf">Rung 2</div><div class="shelf">Rung 3</div>
+        <div class="shelf">Rung 4</div><div class="shelf">Rung 5</div><div class="shelf">Rung 6</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="playground.js"></script>
+</body>
+</html>

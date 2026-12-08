@@ -5,6 +5,7 @@
   "description": "Firefox extension: a spinning steel ball pet that lives on your pages.",
   "scripts": {
     "start": "web-ext run",
+    "playground": "node scripts/playground.mjs",
     "lint": "web-ext lint --self-hosted",
     "build": "web-ext build --overwrite-dest",
     "release": "sh scripts/release.sh"
@@ -12,6 +13,7 @@
   "webExt": {
     "ignoreFiles": [
       "source",
+      "playground",
       "scripts",
       "updates.json",
       "*.md",

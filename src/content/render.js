@@ -260,7 +260,26 @@ export async function createRenderer(canvas, sizePx) {
     roughness: 0.07,
     envMapIntensity: 1.5,
   });
+  // Tint uniforms: pet.js can recolour the ball (golden colour cycle) and make it
+  // glow (power-shot charge). uTintMix 0 = the normal green chrome.
+  const tint = {
+    uTint: { value: new THREE.Color(0x6fe01c) },
+    uRimA: { value: new THREE.Color(0x2ec7f2) },
+    uRimB: { value: new THREE.Color(0xff9926) },
+    uTintMix: { value: 0 },
+    uGlow: { value: 0 },
+    uGlowCol: { value: new THREE.Color(0xffffff) },
+  };
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, tint);
+    shader.fragmentShader =
+      `uniform vec3 uTint;
+      uniform vec3 uRimA;
+      uniform vec3 uRimB;
+      uniform float uTintMix;
+      uniform float uGlow;
+      uniform vec3 uGlowCol;
+      ` + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "vec4 diffuseColor = vec4( diffuse, opacity );",
       `vec3 sbN = normalize( vNormal );
@@ -269,13 +288,18 @@ export async function createRenderer(canvas, sizePx) {
       sbCol = mix( sbCol, vec3( 0.18, 0.78, 0.95 ), smoothstep( 0.05, 0.85, sbN.y ) * sbRim );
       sbCol = mix( sbCol, vec3( 1.0, 0.6, 0.15 ), smoothstep( -0.05, -0.85, sbN.y ) * sbRim );
       sbCol = mix( sbCol, vec3( 0.95, 0.85, 0.2 ), smoothstep( -0.2, -0.6, sbN.y ) * ( 1.0 - sbRim ) * 0.35 );
+      vec3 sbTint = mix( uTint, uRimA, smoothstep( 0.05, 0.85, sbN.y ) * sbRim );
+      sbTint = mix( sbTint, uRimB, smoothstep( -0.05, -0.85, sbN.y ) * sbRim );
+      sbCol = mix( sbCol, sbTint, uTintMix );
       vec4 diffuseColor = vec4( sbCol, opacity );`
     );
     shader.fragmentShader = shader.fragmentShader.replace(
       "vec3 totalEmissiveRadiance = emissive;",
       `vec3 totalEmissiveRadiance = emissive;
       float sbGlow = pow( sbRim, 2.5 );
-      totalEmissiveRadiance += sbGlow * 0.45 * mix( vec3( 0.2, 0.75, 1.0 ), vec3( 1.0, 0.55, 0.1 ), smoothstep( 0.3, -0.3, sbN.y ) );`
+      totalEmissiveRadiance += sbGlow * 0.45 * mix( vec3( 0.2, 0.75, 1.0 ), vec3( 1.0, 0.55, 0.1 ), smoothstep( 0.3, -0.3, sbN.y ) ) * ( 1.0 - 0.6 * uTintMix );
+      totalEmissiveRadiance += sbGlow * 0.55 * uTintMix * mix( uRimA, uRimB, smoothstep( 0.3, -0.3, sbN.y ) );
+      totalEmissiveRadiance += uGlow * uGlowCol * ( 0.25 + 0.9 * pow( sbRim, 1.6 ) );`
     );
   };
   const ball = new THREE.Mesh(await loadGeometry(), material);
@@ -288,6 +312,16 @@ export async function createRenderer(canvas, sizePx) {
       q.set(quat[0], quat[1], quat[2], quat[3]);
       ball.quaternion.copy(q);
       renderer.render(scene, camera);
+    },
+    // Colours are [r, g, b] in 0..1. mix 0..1 blends from the green chrome to
+    // the tint; glow adds an emissive halo of glowCol (0 = none).
+    setTint(base, rimA, rimB, mix, glow = 0, glowCol = null) {
+      tint.uTint.value.setRGB(base[0], base[1], base[2], THREE.SRGBColorSpace);
+      tint.uRimA.value.setRGB(rimA[0], rimA[1], rimA[2], THREE.SRGBColorSpace);
+      tint.uRimB.value.setRGB(rimB[0], rimB[1], rimB[2], THREE.SRGBColorSpace);
+      tint.uTintMix.value = mix;
+      tint.uGlow.value = glow;
+      if (glowCol) tint.uGlowCol.value.setRGB(glowCol[0], glowCol[1], glowCol[2], THREE.SRGBColorSpace);
     },
     setSize(px) {
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));

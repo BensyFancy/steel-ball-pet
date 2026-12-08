@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Steel Ball Pet",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "A spinning green steel ball kept in a leather pocket on the edge of your pages. Release it to roll, hop onto page elements, spin images, charge up power shots, and be held, spun and thrown.",
   "permissions": ["storage", "activeTab"],
   "icons": {

@@ -129,7 +129,8 @@ function stopSfx(name) {
 // files are cut from one recording, so the switch is hardly audible. The pitch
 // (playback rate) follows the ball's speed. Each tab has its own voice, so one
 // page's messages can never stop or bend another page's roll.
-const rolls = new Map();   // tab id -> { gain, start, mid, midAt, rate }
+const rolls = new Map();   // "tab:frame" -> { gain, start, mid, midAt, rate, heardAt }
+const ROLL_TIMEOUT = 1.5;  // s without a message from the page: it's gone, cut its loop
 const RAMP = 0.006;        // tiny fades at the cuts so they don't click
 
 function rollSource(name, rate) {
@@ -161,13 +162,14 @@ function rollStart(key, volume, rate) {
     midAt = t + start.buffer.duration / rate;   // start keeps its rate, so this stays exact
   }
   mid.start(midAt);
-  rolls.set(key, { gain, start, mid, midAt, rate });
+  rolls.set(key, { gain, start, mid, midAt, rate, heardAt: performance.now() });
 }
 
 function rollRate(key, rate) {
   const roll = rolls.get(key);
   if (!roll) return;
   roll.rate = rate;
+  roll.heardAt = performance.now();
   // only once mid runs: changing start's rate would move mid's start time
   if (ctx.currentTime >= roll.midAt) roll.mid.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.05);
 }
@@ -204,7 +206,7 @@ function rollStop(key, withEnd = true) {
 // ---------- messages from the content script ----------
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || typeof msg.type !== "string") return;
-  const key = sender && sender.tab ? sender.tab.id : -1;
+  const key = senderKey(sender);
   switch (msg.type) {
     case "steelball-sfx":
       playSfx(String(msg.name), clampVolume(msg.volume), Number(msg.endIn) || 0, clampRate(Number(msg.rate)));
@@ -224,5 +226,37 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   }
 });
 
-// A tab closed mid-roll: don't leave its loop running.
-browser.tabs.onRemoved.addListener((id) => rollStop(id, false));
+function senderKey(sender) {
+  return sender && sender.tab ? `${sender.tab.id}:${sender.frameId || 0}` : "-1:0";
+}
+
+// Each page keeps a port open; when it disconnects (tab closed, navigated, reloaded,
+// content script unloaded) its loop is cut, even if its stop message was lost.
+browser.runtime.onConnect.addListener((port) => {
+  if (port.name !== "steelball-page") return;
+  const key = senderKey(port.sender);
+  port.onDisconnect.addListener(() => rollStop(key, false));
+});
+
+// A tab closed mid-roll: cut the loops of all its frames.
+browser.tabs.onRemoved.addListener((id) => {
+  for (const key of [...rolls.keys()]) if (key.startsWith(`${id}:`)) rollStop(key, false);
+});
+
+// Watchdog: the page re-sends the roll rate as a keep-alive, so a roll that has gone
+// quiet belongs to a page that can no longer stop it.
+setInterval(() => {
+  const t = performance.now();
+  for (const [key, roll] of [...rolls]) if (t - roll.heardAt > ROLL_TIMEOUT * 1000) rollStop(key, false);
+}, 500);
+
+// Extension disabled, removed or reloaded: silence everything at once.
+function silenceAll() {
+  for (const key of [...rolls.keys()]) rollStop(key, false);
+  for (const src of playing.keys()) try { src.stop(); } catch (_) {}
+  playing.clear();
+  ctx.close().catch(() => {});
+}
+window.addEventListener("pagehide", silenceAll);
+window.addEventListener("unload", silenceAll);
+if (browser.runtime.onSuspend) browser.runtime.onSuspend.addListener(silenceAll);
