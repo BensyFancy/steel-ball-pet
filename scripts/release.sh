@@ -11,6 +11,9 @@
 # Needs:  WEB_EXT_API_KEY and WEB_EXT_API_SECRET (AMO API credentials) in the
 #         environment when signing, the GitHub CLI (gh) logged in, and a clean
 #         main branch.
+# Signing times are kept in .signing-times (one "version seconds kind" line per
+# release, not committed). While AMO signs, a timer shows the time so far against the
+# average of the last ten, e.g. "3:12 / 5:30".
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -20,6 +23,37 @@ VERSION=$(node -p 'require("./manifest.json").version')
 TAG="v$VERSION"
 
 SIGNED="${1:-}"
+TIMES=.signing-times      # "1.6.0 312 signed": seconds from upload to signed file
+PENDING=.signing-pending  # "1.6.0 1765212000": an upload that web-ext gave up waiting for
+
+# 312 -> "5:12"
+dur() { printf "%d:%02d" $(($1 / 60)) $(($1 % 60)); }
+
+# prints the average signing time of the last ten releases and what it's based on
+estimate() {
+  [ -s "$TIMES" ] || { echo "No signing times recorded yet."; return; }
+  tail -n 10 "$TIMES" | awk '
+    { n++; s += $2; if (n == 1 || $2 < lo) lo = $2; if ($2 > hi) hi = $2; if ($3 == "late") late++ }
+    END {
+      a = int(s / n + 0.5)
+      printf "Signing usually takes %d:%02d (average of the last %d", int(a / 60), a % 60, n
+      if (n > 1) printf "; %d:%02d to %d:%02d", int(lo / 60), lo % 60, int(hi / 60), hi % 60
+      print ")."
+      if (late) printf "%d of them timed out and count until the .xpi was published, so they may be high.\n", late
+    }'
+}
+average() { [ -s "$TIMES" ] && tail -n 10 "$TIMES" | awk '{ s += $2; n++ } END { print int(s / n + 0.5) }'; }
+
+# while signing: "  3:12 / 5:30" on the last line of the terminal, once a second
+ticker() {
+  avg=$(average || true)
+  while :; do
+    t=$(dur $(( $(date +%s) - START )))
+    [ -n "$avg" ] && t="$t / $(dur "$avg")"
+    printf '\r\033[K  %s' "$t" >&2
+    sleep 1
+  done
+}
 
 if [ -n "$SIGNED" ]; then
   [ -f "$SIGNED" ] || { echo "No such file: $SIGNED" >&2; exit 1; }
@@ -29,6 +63,13 @@ if [ -n "$SIGNED" ]; then
     || { echo "$SIGNED is version $XPI_VERSION, but manifest.json says $VERSION." >&2; exit 1; }
   unzip -l "$SIGNED" | grep -q 'META-INF/mozilla.rsa' \
     || { echo "$SIGNED is not signed by AMO." >&2; exit 1; }
+  # signing timed out earlier: count the time until now (at most what AMO took)
+  if [ -s "$PENDING" ] && [ "$(cut -d' ' -f1 "$PENDING")" = "$VERSION" ]; then
+    TOOK=$(( $(date +%s) - $(cut -d' ' -f2 "$PENDING") ))
+    echo "$VERSION $TOOK late" >> "$TIMES"
+    rm -f "$PENDING"
+    echo "Recorded at most $(dur "$TOOK") for signing $VERSION (the time until now)."
+  fi
 else
   [ -n "${WEB_EXT_API_KEY:-}" ] && [ -n "${WEB_EXT_API_SECRET:-}" ] \
     || { echo "Set WEB_EXT_API_KEY and WEB_EXT_API_SECRET first." >&2; exit 1; }
@@ -46,14 +87,29 @@ else
   npx --yes web-ext lint --self-hosted
 
   echo "Signing $VERSION on AMO (unlisted)..."
+  estimate
   rm -rf web-ext-artifacts
-  if ! npx --yes web-ext sign --channel=unlisted; then
+  START=$(date +%s)
+  echo "$VERSION $START" > "$PENDING"
+  TICK=""
+  if [ -t 2 ]; then ticker & TICK=$!; trap 'kill $TICK 2>/dev/null' EXIT; fi
+  RC=$(mktemp)
+  # web-ext's lines are printed above the timer line
+  { npx --yes web-ext sign --channel=unlisted 2>&1; echo $? > "$RC"; } \
+    | while IFS= read -r line; do printf '\r\033[K%s\n' "$line"; done
+  if [ -n "$TICK" ]; then kill "$TICK" 2>/dev/null; wait "$TICK" 2>/dev/null || true; trap - EXIT; printf '\r\033[K' >&2; fi
+  SIGN_OK=$(cat "$RC"); rm -f "$RC"
+  if [ "$SIGN_OK" != 0 ]; then
     echo "Signing didn't finish. If the upload went through, it stays queued on AMO:" >&2
     echo "download the signed file from the Developer Hub once it's ready and run" >&2
     echo "  npm run release -- path/to/downloaded.xpi" >&2
     exit 1
   fi
   XPI=$(ls web-ext-artifacts/*-"$VERSION".xpi)
+  TOOK=$(( $(date +%s) - START ))
+  echo "$VERSION $TOOK signed" >> "$TIMES"
+  rm -f "$PENDING"
+  echo "Signing took $(dur "$TOOK")."
 fi
 HASH=$(shasum -a 256 "$XPI" | cut -d' ' -f1)
 ASSET="steel-ball-pet-$VERSION.xpi"

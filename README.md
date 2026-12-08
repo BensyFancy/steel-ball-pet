@@ -100,11 +100,16 @@ account can sign it.
 `.xpi` as a GitHub release, and adds it to `updates.json`. Installed copies then update
 themselves.
 
+While AMO signs, the script shows a timer with the time so far and the average of the last
+ten releases, e.g. `3:12 / 5:30`. The times are kept in `.signing-times`, which stays on your
+computer and isn't committed.
+
 Signing usually takes a few minutes. If AMO takes longer than `web-ext` waits, the script
 stops without publishing anything and the upload stays queued on AMO. You can close the
 terminal. Once the version is signed, download the `.xpi` from the
 [Developer Hub](https://addons.mozilla.org/developers/addons) and publish it with
-`npm run release -- path/to/downloaded.xpi` (no AMO credentials needed).
+`npm run release -- path/to/downloaded.xpi` (no AMO credentials needed). That release's time
+is then counted up to the moment you publish it, so it may be too high.
 
 ## Sounds
 

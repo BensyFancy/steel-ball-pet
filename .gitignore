@@ -3,3 +3,5 @@ node_modules/
 web-ext-artifacts/
 .amo-upload-uuid
 .env
+.signing-times
+.signing-pending
