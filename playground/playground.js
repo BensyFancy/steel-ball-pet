@@ -163,6 +163,7 @@ const SETTINGS = [
   { key: "interact", label: "Interact with page", type: "bool" },
   { key: "spinImages", label: "Spin images", type: "bool" },
   { key: "hideFullscreen", label: "Hide in fullscreen", type: "bool" },
+  { key: "heavyMetal", label: "Heavy Metal", type: "bool" },
   { key: "pocketSide", label: "Pocket side", type: "select", options: ["right", "left"] },
 ];
 const settingInputs = {};

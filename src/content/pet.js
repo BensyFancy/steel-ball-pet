@@ -82,9 +82,49 @@
         transition: transform 0.22s cubic-bezier(.3,1.4,.6,1);
       }
       .pocket.open .flap { transform: rotate(-75deg); }
+      .scars {
+        position: fixed; left: 0; top: 0;
+        pointer-events: none;
+      }
+      .debris {
+        position: fixed; left: 0; top: 0;
+        width: 100vw; height: 100vh;
+        overflow: hidden;
+        pointer-events: none;
+        contain: strict;
+      }
+      .hm {
+        position: fixed; left: 12px; bottom: 12px;
+        display: flex; gap: 8px;
+        pointer-events: auto;
+      }
+      .hm[hidden] { display: none; }
+      .hm button {
+        all: unset;
+        box-sizing: border-box;
+        width: 34px; height: 34px;
+        border-radius: 50%;
+        display: grid; place-items: center;
+        cursor: pointer;
+        color: #eceef2;
+        background: rgba(24,25,30,0.82);
+        box-shadow: 0 2px 8px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(255,255,255,0.16);
+        transition: transform 0.12s, background 0.12s, color 0.12s;
+      }
+      .hm button:hover { background: rgba(44,45,52,0.94); transform: scale(1.08); }
+      .hm button:active { transform: scale(0.94); }
+      .hm button:focus-visible { outline: 2px solid #ff9a3c; outline-offset: 2px; }
+      .hm .hm-power:hover { color: #ff6b5e; }
+      .hm svg {
+        width: 18px; height: 18px;
+        fill: none; stroke: currentColor; stroke-width: 2.2;
+        stroke-linecap: round; stroke-linejoin: round;
+      }
     </style>
     <div class="wrap">
+      <canvas class="scars"></canvas>
       <canvas class="decal"></canvas>
+      <div class="debris"></div>
       <div class="shadow"></div>
       <svg class="pocket back" viewBox="0 0 100 200" aria-hidden="true">
         <defs>
@@ -129,6 +169,14 @@
         </g>
       </svg>
       <div class="impact"></div>
+      <div class="hm" hidden>
+        <button class="hm-reset" type="button" title="Repair the page" aria-label="Repair the page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6l2.5 2.5"/><path d="M20.5 3.5v5h-5"/></svg>
+        </button>
+        <button class="hm-power" type="button" title="Turn off Heavy Metal" aria-label="Turn off Heavy Metal">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8.5"/><path d="M6.6 6.4a8 8 0 1 0 10.8 0"/></svg>
+        </button>
+      </div>
     </div>
   `;
   const wrapEl = root.querySelector(".wrap");
@@ -144,6 +192,8 @@
   // full-screen overlay whose backdrop filter turns the whole screen into an impact frame
   const impactEl = root.querySelector(".impact");
   const trailEl = root.querySelector(".trail");
+  // Heavy Metal debris (pieces of broken page elements)
+  const debrisEl = root.querySelector(".debris");
   const pocketEls = [root.querySelector(".pocket.back"), root.querySelector(".pocket.front")];
 
   // ---------- helpers ----------
@@ -883,7 +933,8 @@
         if (a[j] && b[j]) paths.push({ pts: [a[j], [(a[j][0] + b[j][0]) / 2 + rand(-4, 4), (a[j][1] + b[j][1]) / 2 + rand(-4, 4)], b[j]], w: 0.8 });
       }
     }
-    pushFx({ type: "crack", x: px, y: py, t0: now, life: 1.6 + 1.2 * hv, paths });
+    // Heavy Metal: the crack stays (it moves onto the scars canvas when its time is up)
+    pushFx({ type: "crack", x: px, y: py, t0: now, life: 1.6 + 1.2 * hv, paths, scar: !!S.heavyMetal });
   }
 
   // knock the page elements around the impact outward (silently: the hit has its own sound)
@@ -981,13 +1032,16 @@
       const f = fx[i];
       if (!SOLID_FX.has(f.type)) continue;
       const age = now - f.t0;
-      if (age > f.life) { fx.splice(i, 1); continue; }
+      if (age > f.life) {
+        if (f.scar) addScar(f.paths);
+        fx.splice(i, 1); continue;
+      }
       if (age < 0) continue;
       const q = age / f.life, a = 1 - q;
       if (f.type === "frame") { drawImpactFrame(g, f, q, w, h); continue; }
       if (f.type === "crack") {
         // grows out in the first ~70 ms, holds, then fades
-        const grow = clamp(age / 0.07, 0, 1), fade = clamp((1 - q) / 0.45, 0, 1);
+        const grow = clamp(age / 0.07, 0, 1), fade = f.scar ? 1 : clamp((1 - q) / 0.45, 0, 1);
         for (const pth of f.paths) {
           const m = Math.max(2, Math.ceil(pth.pts.length * grow));
           dg.beginPath();
@@ -1413,6 +1467,7 @@
     for (let i = 0; i < max; i++) {
       const el = els[i];
       if (el === host || (dbg.ignore && dbg.ignore.contains(el))) continue;
+      if (broken.length && el.closest("[" + BROKEN_ATTR + "]")) continue;
       const r = el.getBoundingClientRect();
       if (r.right < 0 || r.left > vw || r.bottom < 0 || r.top > vh) continue;
       const img = isImage(el);
@@ -1440,6 +1495,7 @@
   function spinImage(el, power, dir) {
     if (!el || !el.animate || spinsForever.has(el)) return;
     if ((spinningUntil.get(el) || 0) > now) return;
+    if (heavyBreak(el, power, dir)) return;
     const f = impactForce(power);
     if (f < FORCE_MIN) return;
     const sgn = Math.abs(dir) > 1 ? Math.sign(dir) : (Math.random() < 0.5 ? -1 : 1);
@@ -1478,6 +1534,7 @@
     const hx = clamp(x, rc.left, rc.right), hy = clamp(y, rc.top, rc.bottom);
     spawnBurst(hx, hy, Math.max(1200, Math.hypot(vx, vy)), x - hx, y - hy);
     if (!isImage(el) && rc.width * rc.height > viewW() * viewH() * 0.3) { bump(el, 1500, 0, -1, "side"); return; } // not whole layouts
+    if (heavyBreak(el, 2600, dir, true)) return;
     spinsForever.add(el);
     spawnRectRipple(rc);
     playElementHit(2000, "spin");
@@ -1500,6 +1557,7 @@
   // spins forever). Hits from the top or the sides never spin anything, they only
   // knock it about.
   function hitFromBelow(el, power, dir) {
+    if (heavyBreak(el, golden.active ? Math.max(power, 2600) : power, dir, golden.active)) return;
     if (ghosting() || (golden.active && golden.flung)) spinImage(el, Math.max(power, 2600), dir);   // after the golden fling: a big spin, but it stops
     else if (golden.active) spinForever(el, dir);
     else if (S.spinImages) spinImage(el, power, dir);
@@ -1538,6 +1596,416 @@
       ], { duration: dur, easing: "ease-out", composite: "add" });
     } catch (_) { /* element can't be animated */ }
   }
+
+  // ---------- Heavy Metal: hits break page elements apart ----------
+  // Only visual. The element that was hit is hidden (visibility + opacity, so the page
+  // layout doesn't move) and copies of its visible parts fly off as debris in the pet's
+  // own layer: boxes, images and other solid bodies split in half along a jagged line,
+  // text bursts into its words (now and then a letter breaks off), and transparent or
+  // tiny parts are simply dropped. Debris only bounces off the window edges: never off
+  // the ball, the page or other debris. The overlay's repair button undoes all of it.
+  const HM_FORCE = 0.3;                 // hits at least this hard break things (what spins fully)
+  const DEBRIS_PER_HIT = 360, DEBRIS_MAX = 1100, CANDIDATES_MAX = 2500;
+  const BROKEN_ATTR = "data-steelball-broken";
+  const debris = [];                    // flying / resting pieces
+  const broken = [];                    // hidden originals with their old inline styles
+  // these show content of their own and are never looked into (frames and plugins vanish)
+  const OPAQUE_TAGS = new Set(["IMG", "VIDEO", "CANVAS", "svg", "SVG", "IFRAME", "EMBED", "OBJECT"]);
+  const BOX_CSS = ["background-color", "background-image", "background-size", "background-position", "background-repeat",
+    "background-origin", "background-clip", "box-shadow",
+    "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
+    ...["top", "right", "bottom", "left"].flatMap((s) => [`border-${s}-width`, `border-${s}-style`, `border-${s}-color`])];
+  const TEXT_CSS = ["font-family", "font-size", "font-weight", "font-style", "font-variant", "font-stretch",
+    "font-feature-settings", "font-variation-settings", "letter-spacing", "text-transform", "text-shadow", "color",
+    "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness",
+    "-webkit-text-stroke-width", "-webkit-text-stroke-color", "-webkit-text-fill-color"];
+  const SVG_CSS = ["fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
+    "stroke-linejoin", "opacity", "color", "stop-color", "stop-opacity"];
+  const BASE_CSS = "position:absolute;left:0;top:0;margin:0;padding:0;box-sizing:border-box;pointer-events:none;max-width:none;max-height:none;";
+  function copyCss(node, cs, props) {
+    for (const p of props) {
+      const v = cs.getPropertyValue(p);
+      if (v) node.style.setProperty(p, v);
+    }
+  }
+
+  // does this element draw a box of its own (fill, image, shadow or border you can see)?
+  function boxVisible(el, cs) {
+    if (cs.backgroundImage !== "none" || cs.boxShadow !== "none") return true;
+    const bd = backdropOf(el);
+    if (standsOut(parseColor(cs.backgroundColor), bd)) return true;
+    return ["Top", "Right", "Bottom", "Left"].some((side) =>
+      parseFloat(cs["border" + side + "Width"]) > 0 && cs["border" + side + "Style"] !== "none" &&
+      cs["border" + side + "Style"] !== "hidden" && standsOut(parseColor(cs["border" + side + "Color"]), bd));
+  }
+  const overlaps = (r, c) => r.right > c.left && r.left < c.right && r.bottom > c.top && r.top < c.bottom;
+
+  // a copy of an image, video frame, canvas or svg, sized w x h (null: can't be copied)
+  function mediaNode(el, cs, w, h) {
+    let n;
+    if (el.tagName === "IMG") {
+      const src = el.currentSrc || el.src;
+      if (!src || !el.complete || !el.naturalWidth) return null;
+      n = document.createElement("img");
+      n.alt = ""; n.draggable = false;
+      n.referrerPolicy = el.referrerPolicy || "";
+      if (el.crossOrigin) n.crossOrigin = el.crossOrigin;
+      n.src = src;
+      n.style.cssText = BASE_CSS;
+      n.style.objectFit = cs.objectFit; n.style.objectPosition = cs.objectPosition;
+    } else if (el.tagName === "VIDEO" || el.tagName === "CANVAS") {
+      const k = Math.min(1, 1400 / Math.max(w, h));
+      n = document.createElement("canvas");
+      n.width = Math.max(1, Math.round(w * k)); n.height = Math.max(1, Math.round(h * k));
+      n.style.cssText = BASE_CSS;
+      try {
+        const g = n.getContext("2d");
+        if (el.tagName === "VIDEO") {
+          g.fillStyle = "#000"; g.fillRect(0, 0, n.width, n.height);
+          const vw = el.videoWidth, vh = el.videoHeight;
+          if (vw && vh) {
+            const s = (cs.objectFit === "cover" ? Math.max : Math.min)(n.width / vw, n.height / vh);
+            g.drawImage(el, (n.width - vw * s) / 2, (n.height - vh * s) / 2, vw * s, vh * s);
+          }
+        } else g.drawImage(el, 0, 0, n.width, n.height);
+      } catch (_) { /* nothing to draw */ }
+    } else if (el.tagName.toLowerCase() === "svg") {
+      n = el.cloneNode(true);
+      // page styles don't reach into the pet's layer: bake the colours in
+      const src = el.querySelectorAll("*"), dst = n.querySelectorAll("*");
+      for (let i = 0; i < src.length && i < 400; i++) copyCss(dst[i], getComputedStyle(src[i]), SVG_CSS);
+      copyCss(n, cs, SVG_CSS);
+      n.removeAttribute("class");
+      n.setAttribute("width", w); n.setAttribute("height", h);
+      n.style.cssText += ";" + BASE_CSS + "display:block;overflow:visible;";
+    } else return null;
+    n.style.width = w + "px"; n.style.height = h + "px";
+    for (const p of BOX_CSS.slice(8, 12)) n.style.setProperty(p, cs.getPropertyValue(p));   // rounded corners
+    return n;
+  }
+  function boxNode(cs, w, h) {
+    const n = document.createElement("div");
+    n.style.cssText = BASE_CSS;
+    copyCss(n, cs, BOX_CSS);
+    n.style.width = w + "px"; n.style.height = h + "px";
+    return n;
+  }
+  function wordNode(c) {
+    const n = document.createElement("span");
+    n.style.cssText = BASE_CSS + "white-space:pre;display:block;";
+    copyCss(n, c.cs, TEXT_CSS);
+    if (c.mid && c.cs.textTransform === "capitalize") n.style.textTransform = "none";
+    n.style.lineHeight = c.r.height + "px";
+    n.style.height = c.r.height + "px";
+    n.textContent = c.text;
+    return n;
+  }
+  // a second copy for the other half (a canvas copy needs its pixels drawn again)
+  function dupe(n) {
+    if (n.tagName !== "CANVAS") return n.cloneNode(true);
+    const c = n.cloneNode(false);
+    try { c.getContext("2d").drawImage(n, 0, 0); } catch (_) { /* tainted or empty */ }
+    return c;
+  }
+
+  // Everything visible inside el, as a list of pieces to make. Parts that are clipped
+  // away by a scrolling / overflow-hidden parent, off screen, see-through or tiny are left out.
+  function collectPieces(root) {
+    const out = [], range = document.createRange();
+    const visit = (el, clip, depth) => {
+      if (out.length >= CANDIDATES_MAX || depth > 60 || el === host) return;
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || parseFloat(cs.opacity) < 0.1) return;
+      const r = el.getBoundingClientRect();
+      const shown = cs.visibility !== "hidden" && overlaps(r, clip);
+      const solid = r.width >= 8 && r.height >= 8;
+      if (OPAQUE_TAGS.has(el.tagName)) {
+        if (shown && solid) out.push({ kind: "media", el, cs, r });
+        return;
+      }
+      if (shown && solid && boxVisible(el, cs)) out.push({ kind: "box", cs, r });
+      if (shown) {
+        const col = parseColor(cs.webkitTextFillColor || cs.color);
+        if (col && col[3] >= 0.1) for (const n of el.childNodes) if (n.nodeType === 3) collectWords(out, n, cs, range, clip);
+      }
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        clip = { left: Math.max(clip.left, r.left), top: Math.max(clip.top, r.top), right: Math.min(clip.right, r.right), bottom: Math.min(clip.bottom, r.bottom) };
+        if (clip.right <= clip.left || clip.bottom <= clip.top) return;
+      }
+      for (const c of el.children) visit(c, clip, depth + 1);
+    };
+    visit(root, { left: 0, top: 0, right: viewW(), bottom: viewH() }, 0);
+    return out;
+  }
+  const lowSurrogate = (s, i) => { const c = s.charCodeAt(i); return c >= 0xdc00 && c <= 0xdfff; };
+  function collectWords(out, tn, cs, range, clip) {
+    const text = tn.nodeValue, re = /\S+/g;
+    const add = (a, b, mid) => {
+      range.setStart(tn, a); range.setEnd(tn, b);
+      const rr = range.getClientRects()[0];
+      if (!rr || rr.width < 2 || rr.height < 2 || !overlaps(rr, clip)) return;
+      out.push({ kind: "word", text: text.slice(a, b), cs, r: rr, mid });
+    };
+    let m;
+    while ((m = re.exec(text)) && out.length < CANDIDATES_MAX) {
+      const a = m.index, len = m[0].length;
+      // sometimes a letter breaks off the front or the back
+      if (len >= 3 && Math.random() < 0.2) {
+        const cut = Math.random() < 0.5 ? 1 : len - 1;
+        if (!lowSurrogate(m[0], cut)) { add(a, a + cut, false); add(a + cut, a + len, true); continue; }
+      }
+      add(a, a + len, false);
+    }
+  }
+
+  // a jagged line across a w x h box: [x, y] points from one edge to the other.
+  // vertical: top to bottom at about x = at, else left to right at about y = at
+  function jaggedLine(w, h, at, vertical) {
+    const pts = [], n = 5 + Math.floor(Math.random() * 4), len = vertical ? h : w, amp = (vertical ? w : h) * 0.09;
+    for (let i = 0; i <= n; i++) {
+      const t = (i / n) * len, off = at + (i === 0 || i === n ? rand(-amp, amp) * 0.5 : rand(-amp, amp));
+      pts.push(vertical ? [off, t] : [t, off]);
+    }
+    return pts;
+  }
+
+  // set one piece flying: node is laid out at r (viewport), cx/cy = its centre in its own box
+  function launchPiece(node, r, cx, cy, hw, hh, v) {
+    node.style.transformOrigin = `${cx}px ${cy}px`;
+    node.style.willChange = "transform";
+    debrisEl.appendChild(node);
+    const p = { el: node, x: r.left + cx, y: r.top + cy, cx, cy, hw, hh, vx: v.vx, vy: v.vy, a: 0, w: v.w, sleep: false, rest: 0 };
+    debris.push(p);
+    renderPiece(p);
+  }
+  function renderPiece(p) {
+    p.el.style.transform = `translate(${(p.x - p.cx).toFixed(1)}px, ${(p.y - p.cy).toFixed(1)}px) rotate(${p.a.toFixed(3)}rad)`;
+  }
+
+  // Break el apart. hx/hy: where it was hit; f: hit force 0..1.
+  function shatter(el, hx, hy, f, hard) {
+    const cands = collectPieces(el);
+    // keep the pieces nearest the hit; the rest just disappear (too many to fly)
+    const dist = (c) => Math.hypot(clamp(hx, c.r.left, c.r.right) - hx, clamp(hy, c.r.top, c.r.bottom) - hy);
+    if (cands.length > DEBRIS_PER_HIT) {
+      for (const c of cands) c.d = dist(c);
+      cands.sort((a, b) => a.d - b.d).length = DEBRIS_PER_HIT;
+    }
+    // make room: drop the oldest resting pieces first, then the oldest flying ones
+    let over = debris.length + cands.length * 1.3 - DEBRIS_MAX;
+    for (let i = 0; i < debris.length && over > 0; i++) if (debris[i].sleep) { debris[i].el.remove(); debris[i] = null; over--; }
+    for (let i = 0; i < debris.length && over > 0; i++) if (debris[i]) { debris[i].el.remove(); debris[i] = null; over--; }
+    for (let i = debris.length - 1; i >= 0; i--) if (!debris[i]) debris.splice(i, 1);
+
+    // Only the hit itself pushes pieces: along the ball's motion and away from the point of
+    // impact, fading with distance. Pieces further away just lose their support and fall.
+    const bs = Math.hypot(vx, vy);
+    const ux = bs > 200 ? vx / bs : 0, uy = bs > 200 ? vy / bs : -1;
+    const imp = (350 + 1300 * f) * (hard ? 1.4 : 1), R0 = 40 + 140 * f;
+    // velocity and spin for a piece centred at px/py with half sizes hw/hh
+    function kick(px, py, hw, hh) {
+      const dx = px - hx, dy = py - hy, dl = Math.hypot(dx, dy) || 1;
+      const gap = Math.hypot(Math.max(0, Math.abs(dx) - hw), Math.max(0, Math.abs(dy) - hh));   // 0 if the hit is on it
+      const light = clamp(Math.sqrt(1600 / Math.max(4 * hw * hh, 1)), 0.3, 1.6);               // small things fly further
+      const sp = imp * light / (1 + (gap / R0) ** 2);
+      const jx = (ux * 0.65 + (dx / dl) * 0.35) * sp, jy = (uy * 0.65 + (dy / dl) * 0.35) * sp;
+      // pushed at the point of impact, off its centre, so it starts turning
+      const rx = clamp(hx - px, -hw, hw), ry = clamp(hy - py, -hh, hh);
+      const w = clamp(((rx * jy - ry * jx) / pieceInertia(hw, hh)) * 0.5, -18, 18);
+      return { vx: jx + rand(-20, 20), vy: jy + rand(-20, 20), w: w + rand(-0.4, 0.4) };
+    }
+    for (const c of cands) {
+      const w = c.r.width, h = c.r.height;
+      if (c.kind === "word") {
+        launchPiece(wordNode(c), c.r, w / 2, h / 2, w / 2, h / 2, kick(c.r.left + w / 2, c.r.top + h / 2, w / 2, h / 2));
+        continue;
+      }
+      const node = c.kind === "media" ? mediaNode(c.el, c.cs, w, h) : boxNode(c.cs, w, h);
+      if (!node) continue;
+      if (w * h < 34 * 34 || w < 14 || h < 14) {
+        // too small to split: comes off whole
+        launchPiece(node, c.r, w / 2, h / 2, w / 2, h / 2, kick(c.r.left + w / 2, c.r.top + h / 2, w / 2, h / 2));
+        continue;
+      }
+      // break in half, through the point of impact (tall things break across)
+      const vertical = h < w * 1.5;
+      const at = vertical ? clamp(hx - c.r.left, w * 0.3, w * 0.7) + rand(-w, w) * 0.06
+                          : clamp(hy - c.r.top, h * 0.3, h * 0.7) + rand(-h, h) * 0.06;
+      const line = jaggedLine(w, h, at, vertical);
+      const poly = (pts) => `polygon(${pts.map((q) => `${q[0].toFixed(1)}px ${q[1].toFixed(1)}px`).join(",")})`;
+      const halves = vertical
+        ? [[[0, 0], ...line, [0, h]], [[w, 0], ...line, [w, h]]]
+        : [[[0, 0], ...line, [w, 0]], [[0, h], ...line, [w, h]]];
+      const mean = line.reduce((s, q) => s + (vertical ? q[0] : q[1]), 0) / line.length;
+      halves.forEach((pts, i) => {
+        const n = i ? dupe(node) : node;
+        n.style.clipPath = poly(pts);
+        let cx, cy, hw, hh;
+        if (vertical) { cx = i ? (mean + w) / 2 : mean / 2; cy = h / 2; hw = i ? (w - mean) / 2 : mean / 2; hh = h / 2; }
+        else { cx = w / 2; cy = i ? (mean + h) / 2 : mean / 2; hw = w / 2; hh = i ? (h - mean) / 2 : mean / 2; }
+        const v = kick(c.r.left + cx, c.r.top + cy, hw, hh);
+        // the crack pushes the halves a little apart
+        const side = i ? 1 : -1;
+        if (vertical) v.vx += side * 25 * f; else v.vy += side * 25 * f;
+        launchPiece(n, c.r, cx, cy, hw, hh, v);
+      });
+    }
+    // hide the original (its place in the layout stays, so nothing else jumps)
+    broken.push({
+      el, vis: el.style.getPropertyValue("visibility"), visP: el.style.getPropertyPriority("visibility"),
+      op: el.style.getPropertyValue("opacity"), opP: el.style.getPropertyPriority("opacity"),
+    });
+    el.style.setProperty("visibility", "hidden", "important");
+    el.style.setProperty("opacity", "0", "important");
+    el.setAttribute(BROKEN_ATTR, "");
+    try { for (const a of el.getAnimations()) a.cancel(); } catch (_) { /* no Web Animations */ }
+    // the ball was resting on it (or on something inside it): it falls
+    if (onEl && (onEl === el || el.contains(onEl))) { onEl = null; grounded = false; }
+    platforms = platforms.filter((p) => p.el !== el && !el.contains(p.el));
+  }
+
+  // try to break el instead of spinning it; true if it broke
+  function heavyBreak(el, power, dir, hard = false) {
+    if (!S.heavyMetal || !el || !el.isConnected || el === document.body || el === document.documentElement) return false;
+    const f = impactForce(power);
+    if (f < HM_FORCE || el.closest("[" + BROKEN_ATTR + "]")) return false;
+    const rc = el.getBoundingClientRect();
+    if (!isImage(el) && rc.width * rc.height > viewW() * viewH() * 0.3) return false;   // not whole layouts
+    const hx = clamp(x, rc.left, rc.right), hy = clamp(y, rc.top, rc.bottom);
+    shatter(el, hx, hy, f, hard);
+    playElementHit(power, "spin");
+    playSfx("wall-hit", 0.3 + 0.4 * f, 0, 0.05, rand(0.75, 0.95));   // the crunch
+    if (S.effect > 0) spawnBurst(hx, hy, Math.max(power, 1200), x - hx, y - hy, !hard);
+    return true;
+  }
+
+  // debris physics: each piece is a rigid box (its half sizes hw/hh) with gravity. Only its
+  // corners touch the window edges, so it lands on a corner, tips and settles by itself.
+  // Pieces never touch each other or the ball.
+  const pieceInertia = (hw, hh) => Math.max((hw * hw + hh * hh) / 3, 1);   // per unit mass
+  const MU = 0.5;   // friction against the edges
+  function stepDebris(dt) {
+    if (!debris.length || dt <= 0) return;
+    const vw = viewW(), vh = viewH();
+    const n = dt > 1 / 70 ? 2 : 1, h = dt / n;   // substeps keep fast pieces stable
+    for (const p of debris) {
+      if (p.sleep) continue;
+      const I = pieceInertia(p.hw, p.hh);
+      let floor = false;
+      for (let k = 0; k < n; k++) {
+        p.vy += GRAVITY * h;
+        p.x += p.vx * h; p.y += p.vy * h; p.a += p.w * h;
+        const co = Math.cos(p.a), si = Math.sin(p.a);
+        // the four corners, relative to the centre
+        const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+          const lx = sx * p.hw, ly = sy * p.hh;
+          return [lx * co - ly * si, lx * si + ly * co];
+        });
+        const ex = Math.max(...cs.map((q) => Math.abs(q[0]))), ey = Math.max(...cs.map((q) => Math.abs(q[1])));
+        // [normal x, normal y, limit] for each window edge it can hit
+        const walls = [[0, -1, vh]];
+        if (ey * 2 < vh) walls.push([0, 1, 0]);
+        if (ex * 2 < vw) walls.push([1, 0, 0], [-1, 0, vw]);
+        else p.x = clamp(p.x, 0, vw);
+        for (const [nx, ny, lim] of walls) {
+          // how far a corner is through this edge
+          const depth = (q) => (nx ? (nx > 0 ? lim - (p.x + q[0]) : p.x + q[0] - lim) : (ny > 0 ? lim - (p.y + q[1]) : p.y + q[1] - lim));
+          let pen = 0;
+          for (const q of cs) pen = Math.max(pen, depth(q));
+          if (pen <= 0) continue;
+          p.x += nx * pen; p.y += ny * pen;
+          if (ny < 0) floor = true;
+          for (const q of cs) {
+            if (depth(q) < -pen - 0.5) continue;   // this corner isn't touching
+            const [rx, ry] = q;
+            const pvx = p.vx - p.w * ry, pvy = p.vy + p.w * rx;   // velocity of the corner
+            const vn = pvx * nx + pvy * ny;
+            if (vn >= 0) continue;
+            const e = vn < -260 ? 0.3 : 0;
+            const rn = rx * ny - ry * nx;
+            const j = (-(1 + e) * vn) / (1 + (rn * rn) / I);
+            p.vx += j * nx; p.vy += j * ny; p.w += (rn * j) / I;
+            // friction along the edge
+            const tx = -ny, ty = nx;
+            const vt = (p.vx - p.w * ry) * tx + (p.vy + p.w * rx) * ty;
+            const rt = rx * ty - ry * tx;
+            const jt = clamp(-vt / (1 + (rt * rt) / I), -MU * j, MU * j);
+            p.vx += jt * tx; p.vy += jt * ty; p.w += (rt * jt) / I;
+          }
+        }
+      }
+      // at rest on the floor for a moment: freeze it
+      if (floor && Math.abs(p.vx) < 8 && Math.abs(p.vy) < 25 && Math.abs(p.w) < 0.15) {
+        if (++p.rest > 12) { p.vx = p.vy = p.w = 0; p.sleep = true; p.el.style.willChange = "auto"; }
+      } else p.rest = 0;
+      renderPiece(p);
+    }
+  }
+  function wakeDebris() {
+    for (const p of debris) if (p.sleep) { p.sleep = false; p.rest = 0; p.el.style.willChange = "transform"; }
+  }
+
+  // permanent cracks (in window coordinates, like a cracked screen)
+  const scarsEl = root.querySelector(".scars"), scarsCtx = scarsEl.getContext("2d");
+  const scars = [];
+  function addScar(paths) {
+    scars.push(paths);
+    if (scars.length > 80) scars.shift();
+    drawScars();
+  }
+  function drawScars() {
+    const w = viewW(), h = viewH(), dpr = Math.min(window.devicePixelRatio || 1, 2), g = scarsCtx;
+    if (scarsEl.width !== Math.round(w * dpr) || scarsEl.height !== Math.round(h * dpr)) {
+      scarsEl.width = Math.round(w * dpr); scarsEl.height = Math.round(h * dpr);
+      scarsEl.style.width = w + "px"; scarsEl.style.height = h + "px";
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, scarsEl.width, scarsEl.height);
+    if (!scars.length) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.lineCap = "round"; g.lineJoin = "round";
+    for (const paths of scars) {
+      for (const pth of paths) {
+        g.beginPath();
+        pth.pts.forEach((q, j) => (j ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])));
+        g.strokeStyle = "rgba(18,20,28,0.62)"; g.lineWidth = pth.w; g.stroke();
+        g.save(); g.translate(0.8, 0.8);
+        g.strokeStyle = "rgba(255,255,255,0.55)"; g.lineWidth = Math.max(0.6, pth.w * 0.5); g.stroke();
+        g.restore();
+      }
+    }
+  }
+
+  // undo all damage: debris gone, originals back, cracks gone
+  function resetDamage() {
+    for (const f of fx) if (f.scar) f.scar = false;
+    if (!debris.length && !broken.length && !scars.length) return;
+    debrisEl.replaceChildren();
+    debris.length = 0;
+    for (const b of broken) {
+      const st = b.el.style;
+      b.vis ? st.setProperty("visibility", b.vis, b.visP) : st.removeProperty("visibility");
+      b.op ? st.setProperty("opacity", b.op, b.opP) : st.removeProperty("opacity");
+      b.el.removeAttribute(BROKEN_ATTR);
+    }
+    broken.length = 0;
+    scars.length = 0;
+    drawScars();
+    if (attached) scanPlatforms();
+  }
+
+  // the overlay in the bottom-left corner: repair the page / turn Heavy Metal off
+  const hmEl = root.querySelector(".hm");
+  const hmButton = (sel, fn) => root.querySelector(sel).addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation(); fn();
+  });
+  hmButton(".hm-reset", resetDamage);
+  hmButton(".hm-power", () => {
+    S.heavyMetal = false;
+    applySettings();
+    browser.storage.local.set({ heavyMetal: false }).catch(() => {});
+  });
+  for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup"]) hmEl.addEventListener(t, (e) => e.stopPropagation());
 
   // ---------- behaviours ----------
   // Arc for a jump from the ball's spot onto the top of platform p at x = tx: rises
@@ -2478,6 +2946,7 @@
     drawRings(now, dt, wx, wy, wz);
     drawGolden();
     drawVfx(dt);
+    stepDebris(dt);
 
     // draw
     const pose = crouchPose();
@@ -2526,7 +2995,11 @@
     if (tintSet && renderer) { renderer.setTint([0, 0, 0], [0, 0, 0], [0, 0, 0], 0, 0); tintSet = false; }
   }
 
-  window.addEventListener("resize", () => { layoutPocket(); clampToView(false); scanPlatforms(); });
+  window.addEventListener("resize", () => {
+    layoutPocket(); clampToView(false); scanPlatforms();
+    wakeDebris();
+    if (scars.length) drawScars();
+  });
 
   // ---------- settings ----------
   const siteDisabled = () => !shownOnHost(S, location.hostname.toLowerCase());
@@ -2555,6 +3028,9 @@
     }
     if (!S.interact) { platforms = []; if (onEl) { onEl = null; grounded = false; } }
     if (S.effect === 0 && ringsDirty) clearRings();
+    S.heavyMetal = !!S.heavyMetal;
+    if (!S.heavyMetal || !S.enabled || siteDisabled()) resetDamage();
+    hmEl.hidden = !S.heavyMetal;
     (S.enabled && !siteDisabled() && !fullscreenHidden()) ? show() : hide();
   }
 
@@ -2579,7 +3055,7 @@
     const TUNABLE = {
       size: [12, 120], energy: [0.25, 3], bounce: [0, 0.95], effect: [0, 2], shotFreq: [0, 5],
       goldenFreq: [0, 10], spinLength: [0.5, 30], soundVolume: [0, 1],
-      enabled: "boolean", interact: "boolean", spinImages: "boolean", hideFullscreen: "boolean",
+      enabled: "boolean", interact: "boolean", spinImages: "boolean", hideFullscreen: "boolean", heavyMetal: "boolean",
       pocketSide: ["right", "left"],
     };
     const tunables = () => Object.fromEntries(Object.keys(TUNABLE).map((k) => [k, S[k]]));
@@ -2668,6 +3144,7 @@
       },
       rescan() { scanPlatforms(); },
       clearFx() { fx.length = 0; clearTrail(); },
+      repair() { resetDamage(); },
       time({ scale, paused }) {
         if (scale !== undefined) dbg.timeScale = clamp(num(scale, 1), 0.05, 2);
         if (paused !== undefined) dbg.paused = !!paused;

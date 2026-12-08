@@ -17,6 +17,7 @@
     spinImages: true,      // things the ball hits spin around
     spinLength: 4,         // how long a hit image keeps spinning (seconds)
     hideFullscreen: true,  // hide while the page shows something fullscreen
+    heavyMetal: false,     // hits break page elements apart and impact cracks stay (visual only)
     pocketSide: "right",   // which window edge the leather pocket hangs on
     startInPocket: true,   // ball waits in the pocket until you click it
     autoLaunch: false,     // launch the ball out of the pocket when a page loads

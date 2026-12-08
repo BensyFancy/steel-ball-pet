@@ -184,6 +184,11 @@ footer { display: flex; justify-content: space-between; align-items: center; pad
 .credits ul { margin: 0; padding-left: 18px; }
 .credits a { color: var(--accent); }
 .credits form { margin-top: 12px; text-align: right; }
+.warn ul { margin: 6px 0 8px; }
+.warn li { margin-bottom: 4px; }
+.warn form { display: flex; justify-content: flex-end; gap: 8px; }
+.pill.danger { background: #c62f2f; border-color: #c62f2f; color: #fff; }
+.pill.danger:hover { background: #a82424; border-color: #a82424; }
 .credits .ai-note {
   display: flex; gap: 12px; align-items: center;
   margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);

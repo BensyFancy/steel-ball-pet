@@ -42,6 +42,7 @@ function render() {
   $("effect").checked = s.effect > 0;
   $("interact").checked = s.interact;
   $("hideFullscreen").checked = s.hideFullscreen;
+  $("heavyMetal").checked = s.heavyMetal;
   $("size").value = s.size;
   $("size-out").textContent = `${s.size * 2} px`;
   $("soundVolume").value = s.soundVolume;
@@ -124,6 +125,15 @@ async function init() {
   $("effect").addEventListener("change", (e) => save({ effect: e.target.checked ? 1 : 0 }));
   $("interact").addEventListener("change", (e) => save({ interact: e.target.checked }));
   $("hideFullscreen").addEventListener("change", (e) => save({ hideFullscreen: e.target.checked }));
+  // Heavy Metal: turning it on needs the user to accept the warning first
+  const warn = $("heavy-warning");
+  $("heavyMetal").addEventListener("change", (e) => {
+    if (!e.target.checked) { save({ heavyMetal: false }); return; }
+    e.target.checked = false;
+    warn.returnValue = "";
+    warn.showModal();
+  });
+  warn.addEventListener("close", () => { if (warn.returnValue === "ok") save({ heavyMetal: true }); });
   $("size").addEventListener("input", (e) => save({ size: Number(e.target.value) }));
   $("soundVolume").addEventListener("input", (e) => save({ soundVolume: Number(e.target.value) }));
   $("test-sound").addEventListener("click", () => {

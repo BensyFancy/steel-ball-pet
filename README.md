@@ -19,6 +19,8 @@ charge up power shots, and be held, spun and thrown.
 - 3D ball (three.js) with a 2D fallback when WebGL isn't available
 - Lands on and bumps into page elements; things it hits spin around
 - Power shots and a rare golden spin
+- Heavy Metal mode (off by default, asks first): hits smash page elements into falling
+  pieces and impact cracks stay; only visual, with a corner button to repair the page
 - Sound effects with one volume setting
 - Settings in the toolbar popup: size, energy, bounciness, effects, pocket side,
   start mode, hide in fullscreen, and a per-site block or allow list

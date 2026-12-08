@@ -107,6 +107,10 @@
           <span><strong>Hide in fullscreen</strong><small>Stay out of the way of videos and games</small></span>
           <span class="switch"><input type="checkbox" id="hideFullscreen"><span></span></span>
         </label>
+        <label class="toggle-row">
+          <span><strong>Heavy Metal</strong><small>Hits break things apart and cracks stay. Only visual, undone by a reload</small></span>
+          <span class="switch"><input type="checkbox" id="heavyMetal"><span></span></span>
+        </label>
       </div>
     </details>
 
@@ -194,6 +198,20 @@
     </div>
     <p class="real-credit">REAL rating by <a href="https://realgoodai.org/" target="_blank" rel="noopener">Real Good AI</a>, licensed under <a href="https://creativecommons.org/licenses/by-nd/4.0/" target="_blank" rel="noopener">CC BY-ND 4.0</a>.</p>
     <form method="dialog"><button type="submit" class="pill">Close</button></form>
+  </dialog>
+
+  <dialog id="heavy-warning" class="credits warn">
+    <h2>Turn on Heavy Metal?</h2>
+    <p>The ball will smash what it hits into pieces and leave cracks behind. It only changes what you see, nothing is deleted or sent anywhere, but:</p>
+    <ul>
+      <li>Pages can end up broken or hard to use. Reload the page to fix it, or use the reset button in the bottom-left corner.</li>
+      <li>Lots of flying pieces can use a lot of processing power and slow down your computer.</li>
+    </ul>
+    <p>By continuing, you accept this.</p>
+    <form method="dialog">
+      <button type="submit" class="pill" value="cancel">Cancel</button>
+      <button type="submit" class="pill danger" value="ok">Continue</button>
+    </form>
   </dialog>
 
   <script src="../shared/config.js"></script>
