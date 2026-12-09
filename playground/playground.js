@@ -164,6 +164,7 @@ const SETTINGS = [
   { key: "spinImages", label: "Spin images", type: "bool" },
   { key: "hideFullscreen", label: "Hide in fullscreen", type: "bool" },
   { key: "heavyMetal", label: "Heavy Metal", type: "bool" },
+  { key: "goldenForever", label: "Golden spin forever", type: "bool" },
   { key: "pocketSide", label: "Pocket side", type: "select", options: ["right", "left"] },
 ];
 const settingInputs = {};
@@ -263,7 +264,7 @@ $("#moveBlock").addEventListener("click", () => $("#slider").classList.toggle("p
 $("#addImages").addEventListener("click", () => {
   for (let i = 0; i < 3; i++) {
     const img = document.createElement("img");
-    img.src = "../assets/icons/icon.svg";
+    img.src = "../assets/icons/icon-128.png";
     img.width = img.height = 40 + Math.round(Math.random() * 60);
     img.alt = "Added image";
     $("#gallery").append(img);

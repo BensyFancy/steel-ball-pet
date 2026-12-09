@@ -133,6 +133,7 @@
           </linearGradient>
         </defs>
         <g class="hit">
+          <title>Steel Ball Pet: click to take the ball out or put it back</title>
           <!-- broad strap from the window edge, folding down into the pouch -->
           <path d="M 118 2 C 84 0, 48 10, 28 40 C 14 62, 4 96, 4 140 L 32 132 C 32 100, 40 70, 54 52 C 70 32, 92 26, 118 26 Z"
                 fill="url(#sbp-strap)" stroke="#3a2312" stroke-width="2" stroke-linejoin="round"/>
@@ -143,7 +144,7 @@
       <canvas class="golden"></canvas>
       <canvas class="trail"></canvas>
       <canvas class="rings back"></canvas>
-      <div class="ball" title="Steel Ball"><canvas></canvas></div>
+      <div class="ball" title="Steel Ball Pet"><canvas></canvas></div>
       <canvas class="rings front"></canvas>
       <canvas class="vfx"></canvas>
       <svg class="pocket front" viewBox="0 0 100 200" aria-hidden="true">
@@ -156,6 +157,7 @@
           </linearGradient>
         </defs>
         <g class="hit">
+          <title>Steel Ball Pet: click to take the ball out or put it back</title>
           <!-- pouch: leather wrapped round the ball, open at the front -->
           <path fill-rule="evenodd" fill="url(#sbp-pouch)" stroke="#3a2312" stroke-width="2"
                 d="M 4 140 A 46 46 0 1 0 96 140 A 46 46 0 1 0 4 140 Z M 25 132 A 33 33 0 1 1 91 132 A 33 33 0 1 1 25 132 Z"/>
@@ -1526,15 +1528,18 @@
     } catch (_) { /* element can't be animated */ }
   }
 
-  // golden spin: whatever it hits keeps spinning until the page is reloaded
+  // golden spin: whatever it hits keeps spinning until the page is reloaded (with the
+  // "Spin forever" setting off it gets a big spin that stops again)
   function spinForever(el, dir) {
     if (!el || !el.animate || spinsForever.has(el)) return;
+    if (!S.goldenForever && (spinningUntil.get(el) || 0) > now) return;   // already spinning: no repeat burst
     const rc = el.getBoundingClientRect();
     // yellow impact burst where the ball touches it, sparks flying back toward the ball
     const hx = clamp(x, rc.left, rc.right), hy = clamp(y, rc.top, rc.bottom);
     spawnBurst(hx, hy, Math.max(1200, Math.hypot(vx, vy)), x - hx, y - hy);
     if (!isImage(el) && rc.width * rc.height > viewW() * viewH() * 0.3) { bump(el, 1500, 0, -1, "side"); return; } // not whole layouts
     if (heavyBreak(el, 2600, dir, true)) return;
+    if (!S.goldenForever) { spawnRectRipple(rc); spinImage(el, 2600, dir); return; }
     spinsForever.add(el);
     spawnRectRipple(rc);
     playElementHit(2000, "spin");
@@ -3045,6 +3050,7 @@
     }
     if (!S.interact) { platforms = []; if (onEl) { onEl = null; grounded = false; } }
     if (S.effect === 0 && ringsDirty) clearRings();
+    S.goldenForever = !!S.goldenForever;
     S.heavyMetal = !!S.heavyMetal;
     if (!S.heavyMetal || !S.enabled || siteDisabled()) resetDamage();
     hmEl.hidden = !S.heavyMetal;
@@ -3073,6 +3079,7 @@
       size: [12, 120], energy: [0.25, 3], bounce: [0, 0.95], effect: [0, 2], shotFreq: [0, 5],
       goldenFreq: [0, 10], spinLength: [0.5, 30], soundVolume: [0, 1],
       enabled: "boolean", interact: "boolean", spinImages: "boolean", hideFullscreen: "boolean", heavyMetal: "boolean",
+      goldenForever: "boolean",
       pocketSide: ["right", "left"],
     };
     const tunables = () => Object.fromEntries(Object.keys(TUNABLE).map((k) => [k, S[k]]));

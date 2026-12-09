@@ -14,6 +14,7 @@
     effect: 1,             // spin ring strength (0 = off)
     shotFreq: 1,           // how often the charge-up power shot happens (0 = never)
     goldenFreq: 1,         // how often the rare golden spin happens (0 = never)
+    goldenForever: false,  // during the golden spin, things it hits keep spinning until reload
     spinImages: true,      // things the ball hits spin around
     spinLength: 4,         // how long a hit image keeps spinning (seconds)
     hideFullscreen: true,  // hide while the page shows something fullscreen

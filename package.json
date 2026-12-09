@@ -6,7 +6,7 @@
   "scripts": {
     "start": "web-ext run",
     "playground": "node scripts/playground.mjs",
-    "lint": "web-ext lint --self-hosted",
+    "lint": "web-ext lint",
     "build": "web-ext build --overwrite-dest",
     "release": "sh scripts/release.sh"
   },
@@ -16,6 +16,8 @@
       "playground",
       "scripts",
       "updates.json",
+      "amo-metadata.json",
+      "web-ext-artifacts",
       "*.md",
       "package.json",
       "package-lock.json",

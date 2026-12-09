@@ -1,7 +1,7 @@
 # Steel Ball Pet – open issues before (re)signing
 
 Review date: 2026-12-07. Version reviewed: 1.5.0 (submitted to AMO as unlisted).
-All items below are done for 1.5.1, except the sound licence check in item 6.
+Items 1–8 are done for 1.5.1, except the sound licence check in item 6.
 The old AMO listing was deleted, so 1.5.1 is uploaded as a new unlisted add-on.
 
 ## Must fix
@@ -25,9 +25,24 @@ The old AMO listing was deleted, so 1.5.1 is uploaded as a new unlisted add-on.
 7. ~~**Three.js**~~ (done) – `vendor/three.module.js` is the official, unminified r160 build
    from npm (`three@0.160.0`, verified by SHA-256), so no source submission is needed.
    Keep it unmodified.
-8. **3D model licence** – CC BY-NC 4.0: credited in `CREDITS.md` and the settings page. The
-   extension must stay free (no ads, payments or donations tied to it). Adding the model's
-   own Sketchfab page URL to the credits would make the attribution complete.
+8. ~~**3D model licence**~~ (done) – the CC BY-NC model was replaced by one made for the
+   project (`scripts/build-ball-model.py`), so the model no longer limits commercial use.
+
+## Store listing (listed channel), 2026-12-09
+
+11. ~~**`update_url` not allowed**~~ (done) – removed from the manifest; AMO serves updates.
+    `updates.json` stays so 1.6.1 and older self-hosted installs move to the AMO release.
+12. ~~**Minimum Firefox version**~~ (done) – `strict_min_version` raised to 140 (current ESR),
+    the first version that reads `data_collection_permissions`. The linter still warns that
+    Firefox for Android only reads it from 142; the add-on isn't offered for Android.
+13. ~~**Listing text and reviewer notes**~~ (done) – in `amo-metadata.json`, sent with every
+    submission. Category: Games & Entertainment.
+14. **Screenshots** – add 2–3 in the Developer Hub (1280×800 works well): the ball in its
+    pocket, a power shot, the settings popup.
+15. **Store link** – once the listing is live, replace the search link under "Installing" in
+    `README.md` with the add-on's own page.
+16. ~~**Identify on the page**~~ (partly done, see item 10) – the ball and pocket show
+    "Steel Ball Pet" tooltips.
 
 ## Planned: make the extension noticeable
 

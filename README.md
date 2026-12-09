@@ -37,10 +37,13 @@ src/
 assets/
   icons/  images/  models/  sounds/
 vendor/                  third-party code (three.js r160, unmodified)
-source/                  Blender source of the model (not packaged)
+source/                  Blender file of the ball model (not packaged)
 playground/              local test page that drives the pet (not packaged)
 scripts/release.sh       signs and publishes a release
-updates.json             update manifest Firefox reads (see Releasing)
+scripts/build-ball-model.py  builds the ball model in Blender (see the script)
+scripts/render-logo.py   renders the icons from the ball model in Blender
+amo-metadata.json        store listing and reviewer notes sent to AMO (see Releasing)
+updates.json             update manifest for copies installed before the store listing
 ```
 
 ## Development
@@ -50,7 +53,7 @@ be installed globally.
 
 ```bash
 npx web-ext run       # start Firefox with the extension loaded and auto-reloading
-npx web-ext lint --self-hosted   # check the manifest and code
+npx web-ext lint      # check the manifest and code the way AMO does
 npx web-ext build     # build the .zip into web-ext-artifacts/
 ```
 
@@ -79,15 +82,18 @@ only works on pages served from `localhost` that contain `<meta name="steel-ball
 
 ## Installing
 
-Download the latest `.xpi` from
-[Releases](https://github.com/BensyFancy/steel-ball-pet/releases) and open it in Firefox.
-It updates itself from then on: Firefox checks `updates.json` in this repo about once a day.
+Install it from [addons.mozilla.org](https://addons.mozilla.org/firefox/search/?q=Steel%20Ball%20Pet).
+Firefox keeps it up to date from there. Signed `.xpi` files of every version are also on
+[Releases](https://github.com/BensyFancy/steel-ball-pet/releases).
+
+Copies installed from GitHub before the store listing (1.6.1 and older) still check
+`updates.json` in this repo. It points them to the AMO-signed release, which has no
+`update_url`, so from then on they get updates from AMO like everyone else.
 
 ## Releasing
 
-The extension is signed through AMO as an unlisted add-on, so it can be installed
-permanently without being listed on addons.mozilla.org. Only the owner of the AMO
-account can sign it.
+The extension is listed on addons.mozilla.org (AMO), in the Games & Entertainment
+category. Only the owner of the AMO account can submit versions.
 
 1. Raise `version` in `manifest.json` (a version can only be signed once) and commit.
 2. Put your AMO API credentials in the environment, outside your shell history:
@@ -96,17 +102,27 @@ account can sign it.
    ```
 3. Run `npm run release`.
 
-[scripts/release.sh](scripts/release.sh) lints and signs the add-on, publishes the signed
-`.xpi` as a GitHub release, and adds it to `updates.json`. Installed copies then update
-themselves.
+[scripts/release.sh](scripts/release.sh) lints the add-on and submits it to AMO's listed
+channel. Once AMO has signed it, the script publishes the signed `.xpi` as a GitHub release
+and adds it to `updates.json` for the old self-hosted installs. Firefox then offers the
+update to everyone.
+
+Each submission also sends [amo-metadata.json](amo-metadata.json): the store summary,
+description, category, links, license and notes for the reviewers. Edit the listing there,
+not only in the Developer Hub, or the next release overwrites your changes. Screenshots
+can only be added in the Developer Hub.
+
+Listed versions are reviewed. Most are approved automatically within minutes, but a
+version can also wait for a human reviewer.
 
 While AMO signs, the script shows a timer with the time so far and the average of the last
 ten releases, e.g. `3:12 / 5:30`. The times are kept in `.signing-times`, which stays on your
 computer and isn't committed.
 
 Signing usually takes a few minutes. If AMO takes longer than `web-ext` waits, the script
-stops without publishing anything and the upload stays queued on AMO. You can close the
-terminal. Once the version is signed, download the `.xpi` from the
+stops without publishing anything on GitHub, and the version stays in AMO's review queue.
+It goes live in the store by itself once it is approved, so you can close the terminal.
+Once the version is signed, download the `.xpi` from the
 [Developer Hub](https://addons.mozilla.org/developers/addons) and publish it with
 `npm run release -- path/to/downloaded.xpi` (no AMO credentials needed). That release's time
 is then counted up to the moment you publish it, so it may be too high.
@@ -118,7 +134,7 @@ steps and `CREDITS.md` for the source and license of each file.
 
 ## License
 
-The code is released under the [MIT License](LICENSE). The sounds, the 3D model and the
+The code is released under the [MIT License](LICENSE). The sounds and the
 REAL rating image are third-party works under their own licenses; see
 [CREDITS.md](CREDITS.md).
 

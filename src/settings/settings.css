@@ -48,7 +48,7 @@ button:focus-visible, summary:focus-visible, textarea:focus-visible, input:focus
   background: linear-gradient(135deg, #2f7d10 0%, #4fb21f 60%, #79c93a 100%);
   color: #fff;
 }
-.logo { filter: drop-shadow(0 2px 3px rgba(0,0,0,0.25)); border-radius: 50%; background: rgba(255,255,255,0.15); padding: 3px; }
+.logo { filter: drop-shadow(0 2px 3px rgba(0,0,0,0.3)); }
 .title { flex: 1; min-width: 0; }
 .title h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
 .status { margin: 1px 0 0; font-size: 12px; opacity: 0.9; }
@@ -168,6 +168,25 @@ textarea {
 footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px 0; color: var(--muted); font-size: 11.5px; }
 .link { border: 0; background: none; padding: 0; color: var(--muted); font-size: 11.5px; text-decoration: underline; text-underline-offset: 2px; }
 .link:hover { color: var(--text); }
+
+/* ---------- support link ---------- */
+.support { padding: 8px 12px 0; }
+body.off .support { opacity: 0.6; }
+.support-card {
+  display: grid; grid-template-columns: 32px 1fr 14px; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 10px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow);
+  color: inherit; text-decoration: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+.support-card:hover { background: var(--soft); border-color: var(--gold); }
+.support-card:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ico.heart { background: rgba(227, 169, 15, 0.16); color: var(--gold); transition: transform 0.2s; }
+.support-card:hover .ico.heart { transform: scale(1.08); }
+.support-text { display: flex; flex-direction: column; min-width: 0; }
+.support-desc { color: var(--muted); font-size: 12px; }
+.support-go { color: var(--muted); font-size: 13px; justify-self: center; }
+.support-card:hover .support-go { color: var(--gold); }
 
 /* ---------- copyright & credits ---------- */
 .copyright { margin: 0; padding: 4px 16px; font-size: 11px; color: var(--muted); text-align: center; background: var(--bg); }

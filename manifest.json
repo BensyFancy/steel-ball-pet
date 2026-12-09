@@ -1,18 +1,27 @@
 {
   "manifest_version": 2,
   "name": "Steel Ball Pet",
-  "version": "1.6.1",
-  "description": "A spinning green steel ball kept in a leather pocket on the edge of your pages. Release it to roll, hop onto page elements, spin images, charge up power shots, and be held, spun and thrown.",
+  "version": "1.7.0",
+  "description": "Customizable webpage pet, in the form of a green steel ball. Interacts with your page, moves around, causes chaos with rare events and much more! Only meant for entertainment.",
+  "homepage_url": "https://github.com/BensyFancy/steel-ball-pet",
   "permissions": ["storage", "activeTab"],
   "icons": {
-    "48": "assets/icons/icon.svg",
-    "96": "assets/icons/icon.svg"
+    "16": "assets/icons/icon-16.png",
+    "32": "assets/icons/icon-32.png",
+    "48": "assets/icons/icon-48.png",
+    "64": "assets/icons/icon-64.png",
+    "96": "assets/icons/icon-96.png",
+    "128": "assets/icons/icon-128.png"
   },
   "background": {
     "scripts": ["src/background/background.js"]
   },
   "browser_action": {
-    "default_icon": "assets/icons/icon.svg",
+    "default_icon": {
+      "16": "assets/icons/icon-16.png",
+      "32": "assets/icons/icon-32.png",
+      "64": "assets/icons/icon-64.png"
+    },
     "default_title": "Steel Ball Pet",
     "default_popup": "src/settings/settings.html"
   },
@@ -30,13 +39,12 @@
   "web_accessible_resources": [
     "src/content/render.js",
     "vendor/three.module.js",
-    "assets/models/model.json"
+    "assets/models/steel-ball.bin"
   ],
   "browser_specific_settings": {
     "gecko": {
       "id": "steel-ball@bensyfancy",
-      "strict_min_version": "109.0",
-      "update_url": "https://raw.githubusercontent.com/BensyFancy/steel-ball-pet/main/updates.json",
+      "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": ["none"]
       }

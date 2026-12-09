@@ -1,13 +1,16 @@
 #!/bin/sh
-# Signs the current version on AMO (unlisted), publishes the signed .xpi as a GitHub
-# release and adds it to updates.json, from which installed copies update themselves.
+# Submits the current version to addons.mozilla.org (listed: shown in the store, and
+# Firefox updates installed copies from there), together with the store listing in
+# amo-metadata.json. Once AMO has signed it, the .xpi is also published as a GitHub
+# release and added to updates.json, so copies installed before the store listing
+# (1.6.1 and older, which still check updates.json) move over to AMO updates.
 #
 # Usage:  npm run release
 #           Signs the version in manifest.json, then publishes it.
 #         npm run release -- path/to/signed.xpi
 #           Publishes a .xpi that AMO already signed, e.g. one downloaded from the
-#           Developer Hub after signing took longer than web-ext waits. Skips signing
-#           and needs no AMO credentials.
+#           Developer Hub after the version waited for review longer than web-ext
+#           waits. Skips signing and needs no AMO credentials.
 # Needs:  WEB_EXT_API_KEY and WEB_EXT_API_SECRET (AMO API credentials) in the
 #         environment when signing, the GitHub CLI (gh) logged in, and a clean
 #         main branch.
@@ -84,9 +87,9 @@ if [ -n "$SIGNED" ]; then
   mkdir -p web-ext-artifacts
 else
   echo "Linting..."
-  npx --yes web-ext lint --self-hosted
+  npx --yes web-ext lint
 
-  echo "Signing $VERSION on AMO (unlisted)..."
+  echo "Submitting $VERSION to AMO (listed)..."
   estimate
   rm -rf web-ext-artifacts
   START=$(date +%s)
@@ -95,14 +98,16 @@ else
   if [ -t 2 ]; then ticker & TICK=$!; trap 'kill $TICK 2>/dev/null' EXIT; fi
   RC=$(mktemp)
   # web-ext's lines are printed above the timer line
-  { npx --yes web-ext sign --channel=unlisted 2>&1; echo $? > "$RC"; } \
+  { npx --yes web-ext sign --channel=listed --amo-metadata=amo-metadata.json 2>&1; echo $? > "$RC"; } \
     | while IFS= read -r line; do printf '\r\033[K%s\n' "$line"; done
   if [ -n "$TICK" ]; then kill "$TICK" 2>/dev/null; wait "$TICK" 2>/dev/null || true; trap - EXIT; printf '\r\033[K' >&2; fi
   SIGN_OK=$(cat "$RC"); rm -f "$RC"
   if [ "$SIGN_OK" != 0 ]; then
-    echo "Signing didn't finish. If the upload went through, it stays queued on AMO:" >&2
-    echo "download the signed file from the Developer Hub once it's ready and run" >&2
+    echo "Signing didn't finish. If the upload went through, the version is waiting for" >&2
+    echo "review on AMO and goes live in the store by itself once it is approved." >&2
+    echo "Then download the signed file from the Developer Hub and run" >&2
     echo "  npm run release -- path/to/downloaded.xpi" >&2
+    echo "to publish it on GitHub and in updates.json for older installs." >&2
     exit 1
   fi
   XPI=$(ls web-ext-artifacts/*-"$VERSION".xpi)
@@ -133,4 +138,4 @@ git add updates.json
 git commit -m "Release $TAG"
 git push origin main
 
-echo "Done: $TAG is live. Installed copies pick it up at their next update check."
+echo "Done: $TAG is live on AMO and GitHub. Firefox offers it to installed copies at its next update check."

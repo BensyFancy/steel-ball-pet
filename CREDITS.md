@@ -37,12 +37,9 @@ ball sets an element spinning; `element-hit-spin-2` also plays when the ball is 
 
 ## 3D model
 
-- Steel ball model by **nekubaba213** on Sketchfab: https://sketchfab.com/nekubaba213
-- License: Creative Commons Attribution-NonCommercial 4.0 (CC BY-NC 4.0),
-  https://creativecommons.org/licenses/by-nc/4.0/
-- Changes: the geometry was exported from Blender, converted from Z-up to Y-up and reduced
-  to one mirrored octant (`assets/models/model.json`); the extension renders it with its
-  own materials. The extension is free and non-commercial, as the license requires.
+The steel ball model (`assets/models/steel-ball.bin`, `source/steel-ball.blend`) is made for
+this project: `scripts/build-ball-model.py` generates it in Blender from a few shape
+parameters, with no third-party geometry. It is covered by the project's MIT License.
 
 ## REAL rating
 

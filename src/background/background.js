@@ -46,6 +46,9 @@ const clampVolume = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 /** Accepts a playback rate in 0.5..2, otherwise plays at normal speed. */
 const clampRate = (r) => (r >= 0.5 && r <= 2 ? r : 1);
 
+/** Accepts a lead time in 0..10 s, otherwise plays at once. */
+const clampEndIn = (t) => (t > 0 && t <= 10 ? t : 0);
+
 function resumeAudio() {
   if (ctx.state === "suspended") ctx.resume().catch(() => {});
 }
@@ -209,7 +212,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   const key = senderKey(sender);
   switch (msg.type) {
     case "steelball-sfx":
-      playSfx(String(msg.name), clampVolume(msg.volume), Number(msg.endIn) || 0, clampRate(Number(msg.rate)));
+      playSfx(String(msg.name), clampVolume(msg.volume), clampEndIn(Number(msg.endIn)), clampRate(Number(msg.rate)));
       break;
     case "steelball-sfx-stop":
       stopSfx(String(msg.name));

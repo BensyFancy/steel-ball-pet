@@ -9,7 +9,7 @@
 <body>
   <p class="copyright">© 2026 BensyFancy &amp; M1ghtySu1tbl</p>
   <header class="hero">
-    <img src="../../assets/icons/icon.svg" alt="" width="40" height="40" class="logo">
+    <img src="../../assets/icons/icon-96.png" alt="" width="40" height="40" class="logo">
     <div class="title">
       <h1>Steel Ball Pet</h1>
       <p id="status" class="status">Loading…</p>
@@ -77,8 +77,12 @@
             <button type="button" data-v="1">Normal</button>
             <button type="button" data-v="3">Often</button>
           </div>
-          <p class="hint">A rare show: a huge golden spiral across the screen. Anything it hits spins until you reload.</p>
+          <p class="hint">A rare show: a huge golden spiral across the screen that sets everything it hits spinning.</p>
         </div>
+        <label class="toggle-row">
+          <span><strong>Spin forever</strong><small>Things the golden spin hits keep spinning until you reload</small></span>
+          <span class="switch"><input type="checkbox" id="goldenForever"><span></span></span>
+        </label>
         <label class="toggle-row">
           <span><strong>Visual effects</strong><small>Spin rings, trails, sparks and impact effects</small></span>
           <span class="switch"><input type="checkbox" id="effect"><span></span></span>
@@ -171,6 +175,14 @@
     </details>
   </main>
 
+  <div class="support">
+    <a class="support-card" href="https://www.buymeacoffee.com/bensyfancy" target="_blank" rel="noopener">
+      <span class="ico heart"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M12 20.2s-7.6-4.6-7.6-10.1A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.6 2.7c0 5.5-7.6 10.1-7.6 10.1z"/></svg></span>
+      <span class="support-text"><span class="sum-title">Support me</span><span class="support-desc">Like the ball? Buy me a coffee</span></span>
+      <span class="support-go" aria-hidden="true">↗</span>
+    </a>
+  </div>
+
   <footer>
     <span><span class="version" id="version"></span> · <button id="credits-open" type="button" class="link">Credits</button></span>
     <button id="reset" type="button" class="link">Reset to defaults</button>
@@ -188,8 +200,6 @@
       <li><a href="https://pixabay.com/users/fronbondi_skegs/" target="_blank" rel="noopener">fronbondi_skegs</a>: golden-spin charge-up and fling</li>
       <li><a href="https://pixabay.com/users/freesound_community/" target="_blank" rel="noopener">freesound_community</a>: rolling sounds</li>
     </ul>
-    <h3>3D model</h3>
-    <ul><li>Steel ball model by <a href="https://sketchfab.com/nekubaba213" target="_blank" rel="noopener">nekubaba213</a> on Sketchfab, licensed under <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a> (converted for the extension)</li></ul>
     <h3>Libraries</h3>
     <ul><li><a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> r160, MIT License</li></ul>
     <div class="ai-note">
