@@ -1774,7 +1774,8 @@
     node.style.transformOrigin = `${cx}px ${cy}px`;
     node.style.willChange = "transform";
     debrisEl.appendChild(node);
-    const p = { el: node, x: r.left + cx, y: r.top + cy, cx, cy, hw, hh, vx: v.vx, vy: v.vy, a: 0, w: v.w, sleep: false, rest: 0 };
+    const p = { el: node, x: r.left + cx, y: r.top + cy, cx, cy, hw, hh, vx: v.vx, vy: v.vy, a: 0, w: v.w, sleep: false, rest: 0,
+      ax: r.left + cx, ay: r.top + cy, aa: 0, still: 0, ground: 0 };
     debris.push(p);
     renderPiece(p);
   }
@@ -1934,15 +1935,31 @@
           }
         }
       }
-      // at rest on the floor for a moment: freeze it
-      if (floor && Math.abs(p.vx) < 8 && Math.abs(p.vy) < 25 && Math.abs(p.w) < 0.15) {
-        if (++p.rest > 12) { p.vx = p.vy = p.w = 0; p.sleep = true; p.el.style.willChange = "auto"; }
-      } else p.rest = 0;
+      // Freeze a piece once it's down: it gets no more physics or collisions and is
+      // never moved again (until the window is resized). Two ways in:
+      //   - it really is at rest on the floor for a few frames, or
+      //   - it touched the floor lately and has stayed within DEBRIS_STILL_PX /
+      //     DEBRIS_STILL_ROT of one spot for DEBRIS_STILL_T seconds (corner contacts
+      //     can keep a piece jittering in place without ever coming fully to rest).
+      p.ground = floor ? 0.3 : Math.max(0, p.ground - dt);
+      if (floor && Math.abs(p.vx) < 8 && Math.abs(p.vy) < 25 && Math.abs(p.w) < 0.15) p.rest++;
+      else p.rest = 0;
+      if (p.ground <= 0 || Math.hypot(p.x - p.ax, p.y - p.ay) > DEBRIS_STILL_PX || Math.abs(p.a - p.aa) > DEBRIS_STILL_ROT) {
+        p.ax = p.x; p.ay = p.y; p.aa = p.a; p.still = 0;
+      } else p.still += dt;
+      if (p.rest > 12 || p.still > DEBRIS_STILL_T) sleepPiece(p);
       renderPiece(p);
     }
   }
+  const DEBRIS_STILL_PX = 8, DEBRIS_STILL_ROT = 0.05, DEBRIS_STILL_T = 1;
+  function sleepPiece(p) {
+    p.vx = p.vy = p.w = 0; p.sleep = true; p.el.style.willChange = "auto";
+  }
   function wakeDebris() {
-    for (const p of debris) if (p.sleep) { p.sleep = false; p.rest = 0; p.el.style.willChange = "transform"; }
+    for (const p of debris) if (p.sleep) {
+      p.sleep = false; p.rest = 0; p.still = 0; p.ground = 0; p.ax = p.x; p.ay = p.y; p.aa = p.a;
+      p.el.style.willChange = "transform";
+    }
   }
 
   // permanent cracks (in window coordinates, like a cracked screen)
