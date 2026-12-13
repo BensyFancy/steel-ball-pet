@@ -31,6 +31,11 @@
           "version": "1.7.0",
           "update_link": "https://github.com/BensyFancy/steel-ball-pet/releases/download/v1.7.0/steel-ball-pet-1.7.0.xpi",
           "update_hash": "sha256:d384151ef3d3baebe36f690a8fade2e86ab3e7a401914912bfbf67673ecb2dfe"
+        },
+        {
+          "version": "1.8.0",
+          "update_link": "https://github.com/BensyFancy/steel-ball-pet/releases/download/v1.8.0/steel-ball-pet-1.8.0.xpi",
+          "update_hash": "sha256:4f0e8c6154d8d913974613579722b97e5f9458c6d5e72963b0ac8d74e9622d0f"
         }
       ]
     }
