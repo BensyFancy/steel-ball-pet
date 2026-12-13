@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Steel Ball Pet",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Customizable webpage pet, in the form of a green steel ball. Interacts with your page, moves around, causes chaos with rare events and much more! Only meant for entertainment.",
   "homepage_url": "https://github.com/BensyFancy/steel-ball-pet",
   "permissions": ["storage", "activeTab"],

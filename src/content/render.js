@@ -174,9 +174,15 @@ export async function createRenderer(canvas, sizePx) {
   scene.add(ball);
 
   const q = new THREE.Quaternion();
+  // the last drawn frame stays on the canvas: only draw again when something changed
+  const drawn = [NaN, NaN, NaN, NaN];
+  let dirty = true;
   return {
     // quat: [x, y, z, w]
     render(quat) {
+      if (!dirty && quat[0] === drawn[0] && quat[1] === drawn[1] && quat[2] === drawn[2] && quat[3] === drawn[3]) return;
+      dirty = false;
+      drawn[0] = quat[0]; drawn[1] = quat[1]; drawn[2] = quat[2]; drawn[3] = quat[3];
       q.set(quat[0], quat[1], quat[2], quat[3]);
       ball.quaternion.copy(q);
       renderer.render(scene, camera);
@@ -190,10 +196,12 @@ export async function createRenderer(canvas, sizePx) {
       tint.uTintMix.value = mix;
       tint.uGlow.value = glow;
       if (glowCol) tint.uGlowCol.value.setRGB(glowCol[0], glowCol[1], glowCol[2], THREE.SRGBColorSpace);
+      dirty = true;
     },
     setSize(px) {
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
       renderer.setSize(px, px, false);
+      dirty = true;
     },
     dispose() {
       renderer.dispose();

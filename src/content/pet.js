@@ -12,6 +12,8 @@
 
   const GRAVITY = 2600;       // px/s^2
   const MAX_THROW = 9000;     // px/s (overall speed, not per axis)
+  const HOLD_PULL = 32;       // rad/s: how hard the hand pulls a held ball along (lower = heavier, lags more)
+  const HOLD_DAMP = 0.7;     // how fast its swinging dies down (1 = no overshoot at all)
 
   let R = DEFAULTS.size, SIZE = R * 2, RS = R / 1.04, RC = Math.round(SIZE * 2.4);
   // how far past an element's edge the ball's centre may be and still rest on it (part of
@@ -270,14 +272,22 @@
     g.restore();
   }
 
-  import(browser.runtime.getURL("src/content/render.js"))
-    .then((mod) => mod.createRenderer(canvas, SIZE))
-    .then((r) => { renderer = r; renderer.setSize(SIZE); })
-    .catch((err) => {
-      console.warn("[Steel Ball Pet] 3D renderer unavailable, using 2D fallback:", err);
-      renderer = null;
-      useFallback = true;
-    });
+  // three.js and the model are only loaded once the pet is first shown, so a page
+  // where it is turned off (or hidden) never pays for them
+  let rendererLoading = false;
+  function loadRenderer() {
+    if (rendererLoading) return;
+    rendererLoading = true;
+    import(browser.runtime.getURL("src/content/render.js"))
+      .then((mod) => mod.createRenderer(canvas, SIZE))
+      .then((r) => { renderer = r; renderer.setSize(SIZE); wake(); })
+      .catch((err) => {
+        console.warn("[Steel Ball Pet] 3D renderer unavailable, using 2D fallback:", err);
+        renderer = null;
+        useFallback = true;
+        wake();
+      });
+  }
 
   // ---------- state ----------
   const viewW = () => document.documentElement.clientWidth || window.innerWidth;
@@ -737,7 +747,7 @@
   // the golden cycle's colours (glow, core) at hue h
   const hueCols = (h) => [hsl(h, 1, 0.55), hsl(h, 1, 0.86)];
   const fxScale = () => Math.min(S.effect, 1.5);
-  function pushFx(f) { if (fx.length < FX_MAX) fx.push(f); }
+  function pushFx(f) { if (fx.length < FX_MAX) fx.push(f); wake(); }
 
   // small: a smaller, silver version for hard hits outside the golden spin
   function spawnBurst(px, py, power, nx, ny, small = false) {
@@ -1349,6 +1359,7 @@
   }
   function release() {
     if (pocketState !== "stored") return;
+    wake();
     setFlap(true, 800);
     pocketState = "out";
     const s = socket(); x = s.x; y = s.y;
@@ -1360,6 +1371,7 @@
   }
   function recall() {
     if (pocketState !== "out" || drag) return;
+    wake();
     setFlap(true);
     const s = socket();
     ret = { x0: x, y0: y, t0: now, dur: clamp(0.45 + Math.hypot(s.x - x, s.y - y) / 2200, 0.45, 1.1) };
@@ -1367,6 +1379,7 @@
     grounded = false; onEl = null; vx = vy = 0;
   }
   function store() {
+    wake();
     pocketState = "stored";
     ret = null; vx = vy = 0; grounded = false; onEl = null;
     const s = socket(); x = s.x; y = s.y;
@@ -1458,8 +1471,18 @@
     return v;
   }
 
+  // The page is only scanned again when it changed: a DOM change (seen by a
+  // MutationObserver that switches itself off after the first change, so a busy page
+  // costs one callback per scan), a scroll or a resize. CSS-only movement is caught by
+  // a slow catch-up scan every few seconds. Nothing is scanned while the ball is put away.
+  let pageChanged = true;
+  const pageObserver = new MutationObserver(() => { pageChanged = true; pageObserver.disconnect(); });
+  const scanWanted = () => attached && pocketState !== "stored";
   function scanPlatforms() {
     lastScan = now;
+    pageChanged = false;
+    pageObserver.disconnect();
+    pageObserver.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
     backdropCache = new Map();
     if (!S.interact) { platforms = []; return; }
     const vw = viewW(), vh = viewH();
@@ -1571,7 +1594,8 @@
   let scrollTimer = 0;
   window.addEventListener("scroll", () => {
     clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(scanPlatforms, 120);
+    pageChanged = true;
+    if (scanWanted()) scrollTimer = setTimeout(() => { if (scanWanted()) scanPlatforms(); }, 120);
   }, { passive: true, capture: true });
 
   // knock an element about (Web Animations, composited on top of its own transform)
@@ -1961,6 +1985,7 @@
     p.vx = p.vy = p.w = 0; p.sleep = true; p.el.style.willChange = "auto";
   }
   function wakeDebris() {
+    if (debris.length) wake();
     for (const p of debris) if (p.sleep) {
       p.sleep = false; p.rest = 0; p.still = 0; p.ground = 0; p.ax = p.x; p.ay = p.y; p.aa = p.a;
       p.el.style.willChange = "transform";
@@ -2013,7 +2038,8 @@
     broken.length = 0;
     scars.length = 0;
     drawScars();
-    if (attached) scanPlatforms();
+    pageChanged = true;
+    if (scanWanted()) scanPlatforms();
   }
 
   // the overlay in the bottom-left corner: repair the page / turn Heavy Metal off
@@ -2173,14 +2199,31 @@
   }
 
   // ---------- dragging (holding it spins it up) ----------
-  let drag = null; // { id, ox, oy, samples: [{t,x,y}], startX, startY, startT }
+  // The ball hangs on the hand by a springy pull instead of sticking to it: it lags
+  // behind, overshoots and can be swung round. tx/ty is where the hand wants it,
+  // vx/vy its own speed while held; the samples are the hand's path.
+  let drag = null; // { id, ox, oy, tx, ty, vx, vy, samples: [{t,x,y}], startX, startY, startT }
+  function swingHeld(dt) {
+    const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      drag.vx += ((drag.tx - x) * HOLD_PULL - 2 * HOLD_DAMP * drag.vx) * HOLD_PULL * h;
+      drag.vy += ((drag.ty - y) * HOLD_PULL - 2 * HOLD_DAMP * drag.vy) * HOLD_PULL * h;
+      x += drag.vx * h; y += drag.vy * h;
+      // swung against the edge of the window: it stops there
+      const ux = x, uy = y;
+      clampToView(false);
+      if (x !== ux) drag.vx = 0;
+      if (y !== uy) drag.vy = 0;
+    }
+  }
   ballEl.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
+    wake();
     e.preventDefault();
     ballEl.setPointerCapture(e.pointerId);
     ballEl.classList.add("dragging");
     const t = performance.now() / 1000;
-    drag = { id: e.pointerId, ox: x - e.clientX, oy: y - e.clientY, samples: [{ t, x, y }], startX: e.clientX, startY: e.clientY, startT: t, fromPocket: pocketState === "stored" };
+    drag = { id: e.pointerId, ox: x - e.clientX, oy: y - e.clientY, tx: x, ty: y, vx: 0, vy: 0, samples: [{ t, x, y }], startX: e.clientX, startY: e.clientY, startT: t, fromPocket: pocketState === "stored" };
     if (pocketState !== "out") { pocketState = "out"; ret = null; setFlap(true, 600); } // pulled out of the pocket
     vx = vy = 0;
     grounded = false; onEl = null;
@@ -2197,9 +2240,8 @@
       const cx = ce.clientX + drag.ox, cy = ce.clientY + drag.oy;
       drag.samples.push({ t: ((ce.timeStamp || tNow) - sh) / 1000, x: cx, y: cy });
     }
-    x = e.clientX + drag.ox;
-    y = e.clientY + drag.oy;
-    clampToView(false);
+    drag.tx = clamp(e.clientX + drag.ox, R, viewW() - R);
+    drag.ty = clamp(e.clientY + drag.oy, R, floorY());
     const t = tNow / 1000;
     while (drag.samples.length > 2 && t - drag.samples[0].t > 0.12) drag.samples.shift();
   });
@@ -2214,7 +2256,7 @@
     for (let i = s.length - 2; i >= 0; i--) { a = s[i]; if (b.t - s[i].t >= 0.045) break; }
     const dt = Math.max(b.t - a.t, 1 / 240);
     const heldFor = t - drag.startT;
-    const fromPocket = drag.fromPocket;
+    const { fromPocket, tx, ty, vx: swingX, vy: swingY } = drag;
     drag = null;
     ballEl.classList.remove("dragging");
     const sk = socket();
@@ -2227,15 +2269,22 @@
       store();                             // dropped onto the pocket: put it away
       return;
     }
+    if (Math.hypot(tx - sk.x, ty - sk.y) < R * 1.3 && !(moved < 5 && heldFor < 0.35)) {
+      recall();                            // let go over the pocket while the ball still lags behind: it flies in
+      return;
+    }
     if (moved < 5 && heldFor < 0.35) {
       // a poke: little hop with a burst of spin
       vy = -520; vx = rand(-60, 60);
       spinY = (Math.random() < 0.5 ? -1 : 1) * 30;
-    } else if (t - b.t > 0.08) {
-      vx = 0; vy = 0;                      // held still, then let go: just drop
     } else {
-      vx = (b.x - a.x) / dt;
-      vy = (b.y - a.y) / dt;
+      // it leaves with the speed of its swing (next to none if it was held still), but a
+      // quick flick counts in full even though the ball hasn't caught up with the hand yet
+      const still = t - b.t > 0.08;
+      const handX = still ? 0 : (b.x - a.x) / dt, handY = still ? 0 : (b.y - a.y) / dt;
+      const flick = Math.hypot(handX, handY) > Math.hypot(swingX, swingY);
+      vx = flick ? handX : swingX;
+      vy = flick ? handY : swingY;
       const raw = Math.hypot(vx, vy), k = raw > MAX_THROW ? MAX_THROW / raw : 1;
       vx *= k; vy *= k;
       const speed = raw * k;
@@ -2666,6 +2715,30 @@
   let rafId = 0;
   // the playground can slow time down or pause it: `now` then runs behind the real clock
   let clockLag = 0;
+  // While the ball rests in the pocket and nothing is left to animate, the loop stops
+  // (no frames, no drawing) until something wakes it: a click, a drag, a setting, a resize...
+  let sleeping = false, quietFor = 0;
+  function wake() {
+    if (!attached || !sleeping) return;
+    sleeping = false; quietFor = 0;
+    last = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+  const debrisMoving = () => { for (const p of debris) if (!p.sleep) return true; return false; };
+  function quiet() {
+    return pocketState === "stored" && !drag && !golden.active && !golden.fig && !goldDirty &&
+      !fx.length && !vfxDirty && !trailDirty && ringIntensity < 0.01 && !ringsDirty &&
+      chroma.mix <= 0.004 && !tintSet && Math.abs(spinY) < 0.05 && !dbg.steps && !debrisMoving();
+  }
+  // style writes only when the value changed (each write makes the browser restyle)
+  const styleCache = new WeakMap();
+  function setStyle(el, prop, v) {
+    let c = styleCache.get(el);
+    if (!c) styleCache.set(el, c = {});
+    if (c[prop] === v) return;
+    c[prop] = v;
+    el.style[prop] = v;
+  }
   function frame(ts) {
     rafId = requestAnimationFrame(frame);
     const realDt = Math.max((ts - last) / 1000, 0);
@@ -2677,7 +2750,7 @@
     now = ts / 1000 - clockLag;
     if (dbg.on) dbg.tick(realDt);
     if (scale === 0) return;
-    if (S.interact && now - lastScan > 0.8) scanPlatforms();
+    if (S.interact && pocketState !== "stored" && now - lastScan > (pageChanged ? 0.8 : 4)) scanPlatforms();
 
     const px = x, py = y;
     // power shot cancelled (grabbed, put away, ...) before it launched: cut its sound
@@ -2697,7 +2770,8 @@
       spinY += (40 - spinY) * Math.min(1, dt * 5);
       if (p >= 1) store();
     } else if (drag) {
-      // being held: spins up faster and faster
+      // being held: swings after the hand and spins up faster and faster
+      swingHeld(dt);
       spinY += (48 - spinY) * Math.min(1, dt * 0.9);
     } else if (behavior.name === "golden") {
       // golden wind-up: float to the centre of the screen, spinning ever faster on its Y axis
@@ -2972,22 +3046,29 @@
 
     // draw
     const pose = crouchPose();
-    ballEl.style.transform = `translate(${(x - R + pose.dx).toFixed(2)}px, ${(y - R + R * pose.sq).toFixed(2)}px)` +
-      (pose.sq ? ` scale(${(1 + pose.sq * 0.5).toFixed(3)}, ${(1 - pose.sq).toFixed(3)})` : "");
+    setStyle(ballEl, "transform", `translate(${(x - R + pose.dx).toFixed(2)}px, ${(y - R + R * pose.sq).toFixed(2)}px)` +
+      (pose.sq ? ` scale(${(1 + pose.sq * 0.5).toFixed(3)}, ${(1 - pose.sq).toFixed(3)})` : ""));
     // shadow on whatever surface is below the ball
     let surface = viewH();
     if (onEl && grounded) surface = y + R;
     else if (S.interact) for (const p of platforms) if (p.land && x >= p.left - FOOT && x <= p.right + FOOT && p.top >= y + R - 2 && p.top < surface) surface = p.top;
     const h = surface - (y + R);
     const sc = clamp(1 - h / 500, 0.35, 1);
-    shadowEl.style.transform = `translate(${(x - R).toFixed(2)}px, ${(surface - R * 0.3).toFixed(2)}px) scale(${sc.toFixed(3)})`;
-    shadowEl.style.opacity = pocketState === "out" ? sc.toFixed(3) : "0";
+    setStyle(shadowEl, "transform", `translate(${(x - R).toFixed(2)}px, ${(surface - R * 0.3).toFixed(2)}px) scale(${sc.toFixed(3)})`);
+    setStyle(shadowEl, "opacity", pocketState === "out" ? sc.toFixed(3) : "0");
     const ringT = `translate(${(x - RC / 2).toFixed(2)}px, ${(y - RC / 2).toFixed(2)}px)`;
-    ringsBack.style.transform = ringT;
-    ringsFront.style.transform = ringT;
+    setStyle(ringsBack, "transform", ringT);
+    setStyle(ringsFront, "transform", ringT);
 
     if (renderer) renderer.render(quat);
     else if (useFallback) drawFallback();
+
+    // nothing has moved for a while (and the renderer is ready): stop the loop
+    quietFor = quiet() && (renderer || useFallback) ? quietFor + realDt : 0;
+    if (quietFor > 1.5) {
+      sleeping = true;
+      cancelAnimationFrame(rafId);
+    }
   }
 
   // ---------- show / hide ----------
@@ -2995,15 +3076,20 @@
   function show() {
     if (attached) return;
     attached = true;
+    loadRenderer();
     (document.body || document.documentElement).appendChild(host);
     last = performance.now();
-    scanPlatforms();
+    sleeping = false; quietFor = 0;
+    pageChanged = true;
+    if (scanWanted()) scanPlatforms();
     rafId = requestAnimationFrame(frame);
   }
   function hide() {
     if (!attached) return;
     attached = false;
     cancelAnimationFrame(rafId);
+    sleeping = false;
+    pageObserver.disconnect();
     host.remove();
     if (golden.active) endGolden();
     stopChargeSfx();
@@ -3018,7 +3104,10 @@
   }
 
   window.addEventListener("resize", () => {
-    layoutPocket(); clampToView(false); scanPlatforms();
+    wake();
+    layoutPocket(); clampToView(false);
+    pageChanged = true;
+    if (scanWanted()) scanPlatforms();
     wakeDebris();
     if (scars.length) drawScars();
   });
@@ -3055,6 +3144,7 @@
     if (!S.heavyMetal || !S.enabled || siteDisabled()) resetDamage();
     hmEl.hidden = !S.heavyMetal;
     (S.enabled && !siteDisabled() && !fullscreenHidden()) ? show() : hide();
+    wake();
   }
 
   // ---------- playground bridge ----------
@@ -3182,6 +3272,7 @@
       let args = {};
       try { args = JSON.parse(JSON.stringify(e.data.args || {})); } catch (_) {}
       if (!run) { reply({ id, cmd, error: `unknown command "${cmd}"` }); return; }
+      wake();
       Promise.resolve()
         .then(() => run(args))
         .then((err) => reply(err ? { id, cmd, error: String(err) } : { id, cmd, ok: true }),
@@ -3208,8 +3299,8 @@
         settings: tunables(),
       });
     };
-    // tick only runs inside frame(), so report from here while the pet is hidden
-    setInterval(() => { if (!attached) dbg.tick(0.1); }, 250);
+    // tick only runs inside frame(), so report from here while the pet is hidden or asleep
+    setInterval(() => { if (!attached || sleeping) dbg.tick(0.1); }, 250);
     reply({ cmd: "ready", ok: true });
   })();
 

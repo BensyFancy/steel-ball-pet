@@ -49,8 +49,22 @@ const clampRate = (r) => (r >= 0.5 && r <= 2 ? r : 1);
 /** Accepts a lead time in 0..10 s, otherwise plays at once. */
 const clampEndIn = (t) => (t > 0 && t <= 10 ? t : 0);
 
+// The audio context is suspended a few seconds after the last sound ends, so the
+// audio thread doesn't keep running while nothing plays. One housekeeping timer runs
+// only while the context does: it suspends it and cuts rolls that went quiet.
+const SUSPEND_AFTER = 3;   // s of silence
+let busyUntil = 0;         // ctx time when the last started sound ends
+let housekeeping = 0;
+let suspending = false;    // a suspend() was asked for and hasn't been undone yet
+
 function resumeAudio() {
-  if (ctx.state === "suspended") ctx.resume().catch(() => {});
+  // also after a suspend that is still pending (state still reads "running" then)
+  if (ctx.state === "suspended" || suspending) { suspending = false; ctx.resume().catch(() => {}); }
+  if (!housekeeping) housekeeping = setInterval(tidyUp, 500);
+}
+/** Notes that a sound plays until `end` (ctx time). */
+function busy(end) {
+  busyUntil = Math.max(busyUntil, end);
 }
 
 // ---------- sound files ----------
@@ -73,30 +87,88 @@ const SFX = {
   "rolling-end": ["rolling-end"],
 };
 
-const buffers = {};   // name -> [AudioBuffer, ...]
+// Long sounds that only the rare power shot / golden spin play are kept as MP3 and
+// decoded on first use (a decoded second of stereo takes about 350 KB); they are
+// dropped again after a while unused. When one is first asked for, the sounds that
+// follow it in the same move are decoded too, so they're ready in time.
+const LAZY = new Set(["power-shot-start", "golden-ratio-start", "golden-ratio-charge-up", "golden-ratio-fling"]);
+const FOLLOWS = { "golden-ratio-start": ["golden-ratio-charge-up", "golden-ratio-fling"] };
+const LAZY_KEEP = 60;   // s a decoded lazy sound is kept after it was last played
+
+const buffers = {};   // name -> [AudioBuffer, ...] (empty while not decoded)
+const encoded = {};   // lazy name -> Promise of [ArrayBuffer, ...]
+const decoding = {};  // lazy name -> Promise while decoding
+const lastUsed = {};  // lazy name -> performance.now() of its last play
+
+const fetchSound = (file) => fetch(browser.runtime.getURL(`${SOUND_DIR}/${file}.mp3`)).then((r) => r.arrayBuffer());
+const loadFailed = (file) => (err) => console.warn("Steel Ball: couldn't load sound", file, err);
+
 for (const [name, files] of Object.entries(SFX)) {
   buffers[name] = [];
+  if (LAZY.has(name)) {
+    encoded[name] = Promise.all(files.map(fetchSound));
+    encoded[name].catch(loadFailed(files.join(", ")));
+    continue;
+  }
   for (const file of files) {
-    fetch(browser.runtime.getURL(`${SOUND_DIR}/${file}.mp3`))
-      .then((r) => r.arrayBuffer())
+    fetchSound(file)
       .then((data) => ctx.decodeAudioData(data))
       .then((buffer) => buffers[name].push(buffer))
-      .catch((err) => console.warn("Steel Ball: couldn't load sound", file, err));
+      .catch(loadFailed(file));
+  }
+}
+
+/** Decodes a lazy sound (once); resolves when it can be played. */
+function decodeLazy(name) {
+  lastUsed[name] = performance.now();
+  if (buffers[name].length) return Promise.resolve();
+  if (!decoding[name]) {
+    // decodeAudioData detaches the data it's given, so decode a copy and keep the MP3
+    decoding[name] = encoded[name]
+      .then((list) => Promise.all(list.map((data) => ctx.decodeAudioData(data.slice(0)))))
+      .then((decoded) => { buffers[name] = decoded; })
+      .catch(loadFailed(name))
+      .finally(() => { delete decoding[name]; });
+  }
+  return decoding[name];
+}
+function dropUnusedLazy() {
+  const t = performance.now();
+  for (const name of LAZY) {
+    if (buffers[name].length && t - (lastUsed[name] || 0) > LAZY_KEEP * 1000 && !isPlaying(name)) buffers[name] = [];
   }
 }
 
 // ---------- one-shot effects ----------
 const MAX_VOICES = 12;
 const playing = new Map();   // live source -> sound name (several can overlap)
+const stops = {};            // name -> how often it was stopped (cancels plays still decoding)
+const isPlaying = (name) => { for (const n of playing.values()) if (n === name) return true; return false; };
 
 /**
  * Plays a sound once.
  * endIn (seconds): line the sound up so it ENDS that far from now. Used by the
  * power shot so the spin-up sound finishes exactly when the ball launches.
  */
-function playSfx(name, volume, endIn = 0, rate = 1) {
+function playSfx(name, volume, endIn = 0, rate = 1, skip = 0) {
   const list = buffers[name];
-  if (!list || !list.length || !(volume > 0) || playing.size >= MAX_VOICES) return;
+  if (!list || !(volume > 0) || playing.size >= MAX_VOICES) return;
+  if (LAZY.has(name)) {
+    for (const next of FOLLOWS[name] || []) decodeLazy(next);
+    if (!list.length) {
+      // not decoded yet: play it once it is, as if it had started on time
+      const asked = performance.now(), stopped = stops[name] || 0;
+      decodeLazy(name).then(() => {
+        if ((stops[name] || 0) !== stopped || !buffers[name].length) return;
+        const late = (performance.now() - asked) / 1000;
+        if (endIn > late) playSfx(name, volume, endIn - late, rate);
+        else playSfx(name, volume, 0, rate, late * rate);
+      });
+      return;
+    }
+    lastUsed[name] = performance.now();
+  }
+  if (!list.length) return;
   const buffer = list[Math.floor(Math.random() * list.length)];
   resumeAudio();
 
@@ -108,17 +180,19 @@ function playSfx(name, volume, endIn = 0, rate = 1) {
   src.connect(gain).connect(limiter);
 
   const duration = buffer.duration / rate;
-  let delay = 0, offset = 0;
+  let delay = 0, offset = Math.min(skip, buffer.duration);
   if (endIn > 0) {
-    if (duration > endIn) offset = (duration - endIn) * rate;   // too long: skip its start (offset is in buffer time)
+    if (duration > endIn) offset = Math.max(offset, (duration - endIn) * rate);   // too long: skip its start (offset is in buffer time)
     else delay = endIn - duration;                               // too short: start it later
   }
   playing.set(src, name);
   src.onended = () => { playing.delete(src); gain.disconnect(); };
   src.start(ctx.currentTime + delay, offset);
+  busy(ctx.currentTime + delay + (buffer.duration - offset) / rate);
 }
 
 function stopSfx(name) {
+  stops[name] = (stops[name] || 0) + 1;
   for (const [src, n] of playing) {
     if (n !== name) continue;
     try { src.stop(); } catch (_) {}
@@ -165,6 +239,7 @@ function rollStart(key, volume, rate) {
     midAt = t + start.buffer.duration / rate;   // start keeps its rate, so this stays exact
   }
   mid.start(midAt);
+  busy(midAt);
   rolls.set(key, { gain, start, mid, midAt, rate, heardAt: performance.now() });
 }
 
@@ -204,6 +279,7 @@ function rollStop(key, withEnd = true) {
   end.connect(endGain).connect(limiter);
   end.onended = () => endGain.disconnect();
   end.start(t);
+  busy(t + end.buffer.duration / rate);
 }
 
 // ---------- messages from the content script ----------
@@ -246,18 +322,28 @@ browser.tabs.onRemoved.addListener((id) => {
   for (const key of [...rolls.keys()]) if (key.startsWith(`${id}:`)) rollStop(key, false);
 });
 
-// Watchdog: the page re-sends the roll rate as a keep-alive, so a roll that has gone
-// quiet belongs to a page that can no longer stop it.
-setInterval(() => {
+function tidyUp() {
+  // Watchdog: the page re-sends the roll rate as a keep-alive, so a roll that has gone
+  // quiet belongs to a page that can no longer stop it.
   const t = performance.now();
   for (const [key, roll] of [...rolls]) if (t - roll.heardAt > ROLL_TIMEOUT * 1000) rollStop(key, false);
-}, 500);
+  dropUnusedLazy();
+  // all quiet for a while: suspend the context and stop this timer until the next sound
+  if (!rolls.size && !playing.size && (ctx.state !== "running" || ctx.currentTime > busyUntil + SUSPEND_AFTER)) {
+    if (ctx.state === "running") { suspending = true; ctx.suspend().catch(() => {}); }
+    clearInterval(housekeeping);
+    housekeeping = 0;
+  }
+}
+// the context may start running on its own; check it once so it gets suspended too
+resumeAudio();
 
 // Extension disabled, removed or reloaded: silence everything at once.
 function silenceAll() {
   for (const key of [...rolls.keys()]) rollStop(key, false);
   for (const src of playing.keys()) try { src.stop(); } catch (_) {}
   playing.clear();
+  clearInterval(housekeeping);
   ctx.close().catch(() => {});
 }
 window.addEventListener("pagehide", silenceAll);

@@ -14,6 +14,8 @@
     "ignoreFiles": [
       "source",
       "playground",
+      "bench",
+      "docs",
       "scripts",
       "updates.json",
       "amo-metadata.json",
